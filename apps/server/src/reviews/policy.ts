@@ -275,14 +275,6 @@ const SPECS: Record<string, Spec> = {
   cat: { short: "nbs", positional: true },
   wc: { short: "lwcm", positional: true },
   cut: { shortArg: "dfc", positional: true },
-  diff: {
-    // No -r: recursive diff follows symlinks out of the checkout.
-    short: "uqNbwBi",
-    shortArg: "U",
-    positional: true,
-    long: ["--brief"],
-    longArg: ["--unified"],
-  },
   ls: { short: "alhRtr1dFSA", positional: true },
   file: { short: "bi", positional: true },
   stat: { shortArg: "f", positional: true },

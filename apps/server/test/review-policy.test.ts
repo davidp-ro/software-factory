@@ -89,6 +89,7 @@ describe("isReadOnlyCommand", () => {
     "git log --color --output=/tmp/x",
     "grep --include /etc/passwd x",
     "diff -r a b",
+    "diff a b",
     "head -n /etc/passwd",
     "cat /etc/passwd",
     "cat ../../../.ssh/id_rsa",
