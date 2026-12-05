@@ -1,7 +1,8 @@
 // Spike: plan mode, AskUserQuestion round trip, ExitPlanMode shape, mode after approval.
-import { mkdirSync, writeFileSync } from "node:fs";
+
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 const dir = `/tmp/sf-spike-${Date.now()}`;
