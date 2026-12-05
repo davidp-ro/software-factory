@@ -22,7 +22,7 @@ const q = query({
   prompt: `Run each of these shell commands with the Bash tool, one call per command, exactly as written, then stop:\n${commands.map((c) => `- ${c}`).join("\n")}`,
   options: {
     cwd,
-    env: { ...childEnv, GH_TOKEN: process.env.SPIKE_GH_TOKEN },
+    env: childEnv,
     model: "haiku",
     settingSources: [],
     permissionMode: "default",
@@ -33,16 +33,9 @@ const q = query({
       allowUnsandboxedCommands: false,
       filesystem: {
         denyWrite: [cwd],
-        allowRead: [
-          resolve(import.meta.dirname, "../../../../.git"),
-          `${process.env.HOME}/.config/gh`,
-          `${process.env.HOME}/.gitconfig`,
-        ],
+        allowRead: [resolve(import.meta.dirname, "../../../../.git"), `${process.env.HOME}/.gitconfig`],
       },
-      network: {
-        allowedDomains: ["github.com", "api.github.com"],
-        allowMachLookup: ["com.apple.trustd.agent", "com.apple.trustd", "com.apple.SecurityServer"],
-      },
+      network: { allowedDomains: [] },
     },
     settings: { permissions: { blockReadsOutsideWorkingDirectories: true } },
     additionalDirectories: ["/tmp/sf-sbx/ctx"],

@@ -21,5 +21,5 @@ Claude Code's Bash sandbox (`sandbox.enabled`, `allowUnsandboxedCommands: false`
 
 - Reads outside the working directories (`~/.zshrc`) and writes inside the checkout are denied by the OS.
 - Network outside `allowedDomains` fails (curl to example.com).
-- `gh` needs read access to `~/.config/gh`, Mach lookup to `com.apple.trustd*` / `com.apple.SecurityServer` for TLS verification (otherwise `OSStatus -26276`), and `GH_TOKEN` in the environment because the keychain is not reachable.
+- `gh` would need read access to `~/.config/gh`, Mach lookup to `com.apple.trustd*` / `com.apple.SecurityServer` for TLS verification (otherwise `OSStatus -26276`), and `GH_TOKEN` in the environment because the keychain is not reachable. Review sessions therefore get no GitHub access at all: the daemon writes the PR discussion into the review context directory, and the sandbox allows no network.
 - `git` in a worktree needs read access to the main repository's `.git`.

@@ -25,12 +25,13 @@ import { REVIEW_CONTRACT } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { config } from "../config";
 import { db, tx } from "../db";
-import { gh, git } from "../exec";
+import { git } from "../exec";
 import {
   getPr,
   type PrFile,
   prDetails,
   prFiles,
+  prSnapshot,
   submitReview,
   viewerLogin,
   viewerPendingReview,
@@ -61,6 +62,7 @@ import {
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { annotateFiles, buildDiffIndex, permalink, resolveAnchor, type Side } from "./diff-index";
+import { formatDiscussion } from "./discussion";
 import { type ReviewRoots, reviewPolicy } from "./policy";
 
 const ACTIVE: ReviewRound["status"][] = ["preparing", "reviewing", "posting"];
@@ -71,6 +73,7 @@ function contextDir(prId: string) {
 
 const filesPath = (prId: string, roundNo: number) => join(contextDir(prId), `r${roundNo}.files.json`);
 const diffPath = (prId: string, roundNo: number) => join(contextDir(prId), `r${roundNo}.diff.md`);
+const discussionPath = (prId: string, roundNo: number) => join(contextDir(prId), `r${roundNo}.discussion.md`);
 
 function prIdOf(session: SessionRow): string {
   return session.thread.slice("review:".length);
@@ -102,14 +105,7 @@ function readOnlyHook(roots: ReviewRoots): HookCallback {
   };
 }
 
-let ghToken: string | undefined;
-
-/** The sandbox cannot reach the keychain, so `gh` inside review sessions gets the token from the environment. */
-export async function refreshReviewToken() {
-  ghToken = (await gh(["auth", "token"]).catch(() => "")).trim() || undefined;
-}
-
-/** OS-level containment beneath the policy: no writes, no reads outside the checkout, network to GitHub only. */
+/** OS-level containment beneath the policy: no writes, no reads outside the checkout, no network. */
 function reviewSandbox(session: SessionRow): Options["sandbox"] {
   const repoPath = getWorkspace(getPrRow(prIdOf(session)).workspace_id).repoPath;
   return {
@@ -118,12 +114,9 @@ function reviewSandbox(session: SessionRow): Options["sandbox"] {
     allowUnsandboxedCommands: false,
     filesystem: {
       denyWrite: [session.cwd, contextDir(prIdOf(session))],
-      allowRead: [join(repoPath, ".git"), join(homedir(), ".config", "gh"), join(homedir(), ".gitconfig")],
+      allowRead: [join(repoPath, ".git"), join(homedir(), ".gitconfig")],
     },
-    network: {
-      allowedDomains: ["github.com", "api.github.com"],
-      allowMachLookup: ["com.apple.trustd.agent", "com.apple.trustd", "com.apple.SecurityServer"],
-    },
+    network: { allowedDomains: [] },
   };
 }
 
@@ -138,7 +131,6 @@ registerRole("review", {
     additionalDirectories: [contextDir(prIdOf(session))],
     sandbox: reviewSandbox(session),
     settings: { permissions: { blockReadsOutsideWorkingDirectories: true } },
-    ...(ghToken ? { env: { GH_TOKEN: ghToken } } : {}),
     // Permission rules from David's own settings could auto-allow commands; hooks run before them.
     hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session))] }] },
   }),
@@ -447,7 +439,6 @@ async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound[
   const repo = { owner: ws.ghOwner, name: ws.ghRepo };
   const thread = reviewThread(prId);
   try {
-    await refreshReviewToken();
     const wt = await ensureReviewWorktree(ws, pr.number, round.roundNo);
     let files = await prFiles(repo, pr.number);
     const details = await prDetails(repo, pr.number);
@@ -460,6 +451,7 @@ async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound[
     await mkdir(contextDir(prId), { recursive: true });
     await writeFile(filesPath(prId, round.roundNo), JSON.stringify(files));
     await writeFile(diffPath(prId, round.roundNo), annotateFiles(files));
+    await writeFile(discussionPath(prId, round.roundNo), formatDiscussion(await prSnapshot(repo, pr.number)));
 
     let incremental = "";
     let baseSha: string | null = null;
@@ -539,7 +531,10 @@ function kickoff(ctx: {
 ${truncate(details.body?.trim() || "(empty)", 8000)}
 
 ## Annotated diff
-Read ${diffPath(pr.id, round.roundNo)} first. Inline comments must use its labels (R<n> = RIGHT side, L<n> = LEFT side).`;
+Read ${diffPath(pr.id, round.roundNo)} first. Inline comments must use its labels (R<n> = RIGHT side, L<n> = LEFT side).
+
+## Discussion
+Reviews, review threads and comments so far are in ${discussionPath(pr.id, round.roundNo)}. You have no GitHub or network access; everything you need is in the checkout and these files.`;
 
   if (ctx.kind !== "incremental") {
     return `Review this pull request.\n\n${head}\n\nWhen you are done, call report_findings.`;
@@ -552,7 +547,7 @@ ${head}
 ${priorDigest(pr.id, round.id)}
 
 ${ctx.incremental ? `## Changes since the last reviewed commit\nRead ${ctx.incremental} for what changed since ${pr.last_reviewed_sha?.slice(0, 7)}.` : "No new commits since the last reviewed commit."}
-Check the PR's review threads (\`gh pr view ${pr.number} --comments\` or \`gh api\` reads) for the author's replies to earlier comments.
+Check the discussion file for the author's replies to earlier comments.
 
 Focus on what changed and whether earlier findings were addressed. Do not repeat findings that were already posted unless they are still unaddressed (say so). Then call report_findings with this round's findings only.`;
 }

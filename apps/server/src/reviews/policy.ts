@@ -306,39 +306,6 @@ const FIND_PREDICATES = new Set([
 ]);
 const FIND_FLAGS = new Set(["-print", "-empty", "-not", "-o", "-a", "-or", "-and", "-prune"]);
 
-const GH_FLAGS = new Set([
-  "--comments",
-  "--paginate",
-  "--slurp",
-  "--name-only",
-  "--patch",
-  "--log",
-  "--log-failed",
-  "--include",
-  "-i",
-  "--silent",
-]);
-const GH_ARG_FLAGS = new Set([
-  "--json",
-  "--jq",
-  "-q",
-  "--template",
-  "-t",
-  "--job",
-  "--limit",
-  "-L",
-  "--state",
-  "-s",
-  "--author",
-  "--search",
-  "--base",
-  "--head",
-  "--header",
-  "-H",
-  "--color",
-  "--cache",
-]);
-
 function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string): boolean {
   let positionalOnly = false;
   for (let i = 0; i < args.length; i++) {
@@ -416,41 +383,9 @@ function commandOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
     ];
     return !!sub && subs.includes(sub) && checkArgs(rest, GIT_SPEC, roots, cwd);
   }
-  if (cmd === "gh") return ghOk(args);
   if (cmd === "find") return findOk(args, roots, cwd);
   const spec = SPECS[cmd];
   return !!spec && checkArgs(args, spec, roots, cwd);
-}
-
-function ghOk(args: string[]): boolean {
-  const [a, b] = args;
-  let rest: string[];
-  if (a === "api") rest = args.slice(1);
-  else if (
-    (a === "pr" && ["view", "diff", "checks", "list"].includes(b ?? "")) ||
-    (a === "run" && ["view", "list"].includes(b ?? "")) ||
-    ((a === "issue" || a === "repo") && b === "view")
-  ) {
-    rest = args.slice(2);
-  } else return false;
-  const positional: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const x = rest[i]!;
-    if (!x.startsWith("-")) {
-      positional.push(x);
-      continue;
-    }
-    const [name, value] = x.split("=", 2) as [string, string | undefined];
-    if (GH_FLAGS.has(name) && value === undefined) continue;
-    if (GH_ARG_FLAGS.has(name)) {
-      if (value === undefined) i++;
-      continue;
-    }
-    return false;
-  }
-  if (a === "api")
-    return positional.length === 1 && positional[0] !== "graphql" && !positional[0]!.includes("://");
-  return positional.length <= 1;
 }
 
 function findOk(args: string[], roots: ReviewRoots, cwd: string): boolean {
@@ -514,6 +449,6 @@ export function reviewPolicy(
   return {
     behavior: "deny",
     message:
-      "Review sessions are read-only: use Read, Grep, Glob, simple read-only git/gh commands with common flags inside the checkout, and the factory tools. No shell expansions, redirects or background jobs, and do not run the project's code.",
+      "Review sessions are read-only: use Read, Grep, Glob, simple read-only git commands with common flags inside the checkout, and the factory tools. No shell expansions, redirects or background jobs, and do not run the project's code.",
   };
 }

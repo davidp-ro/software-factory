@@ -41,8 +41,6 @@ describe("isReadOnlyCommand", () => {
     "git diff main...HEAD -- src/a.ts",
     "git log main..HEAD",
     "git branch -a",
-    "gh pr view 12 --comments",
-    "gh api repos/o/r/pulls/12/comments --paginate",
     "rg -n 'foo' src | head -50",
     "cd packages/api && git blame src/x.ts",
     "find . -name '*.ts'",
@@ -58,6 +56,8 @@ describe("isReadOnlyCommand", () => {
 
   it.each([
     "pnpm test",
+    "gh pr view 12 --comments",
+    "gh api repos/o/r/pulls/12/comments",
     "git log & rm -rf .",
     "git push origin HEAD",
     "git -c core.pager=sh log",
