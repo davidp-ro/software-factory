@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isReadOnlyCommand, reviewPolicy, tokenize } from "../src/reviews/policy";
 
@@ -45,6 +48,10 @@ describe("isReadOnlyCommand", () => {
     "find . -name '*.ts'",
     "cat /ctx/pr-1/r1.diff.md",
     "ls -la; git status",
+    "git branch --contains abc123",
+    "git branch --list 'feat/x'",
+    "head -n 20 src/a.ts",
+    "sort -k2 -t, a.csv | uniq -c",
   ])("allows %s", (cmd) => expect(ro(cmd)).toBe(true));
 
   it.each([
@@ -69,6 +76,13 @@ describe("isReadOnlyCommand", () => {
     "sort -uo out.txt in.txt",
     "uniq in.txt out.txt",
     "rg --pre ./evil.sh foo",
+    "rg --hostname-bin ./evil.sh foo",
+    "rg -z foo",
+    "sort --compress-program=./evil.sh a",
+    "git grep -nO foo",
+    "git branch newbranch",
+    "git branch -f main HEAD",
+    "tail -f log",
     "cat /etc/passwd",
     "cat ../../../.ssh/id_rsa",
     "cd / && cat etc/passwd",
@@ -107,5 +121,20 @@ describe("reviewPolicy", () => {
     expect(reviewPolicy("Edit", {}, roots)).toMatchObject({ behavior: "deny" });
     expect(reviewPolicy("mcp__plugin_x__write", {}, roots)).toMatchObject({ behavior: "deny" });
     expect(reviewPolicy("Bash", { command: "pnpm install" }, roots)).toMatchObject({ behavior: "deny" });
+  });
+});
+
+describe("symlinks", () => {
+  it("follows links committed in the checkout before checking confinement", () => {
+    const base = mkdtempSync(join(tmpdir(), "sf-policy-"));
+    const wt = join(base, "wt");
+    mkdirSync(wt);
+    writeFileSync(join(base, "secret"), "x");
+    writeFileSync(join(wt, "ok.ts"), "x");
+    symlinkSync(join(base, "secret"), join(wt, "link"));
+    const r = { cwd: wt, extra: [] };
+    expect(isReadOnlyCommand("cat ok.ts", r)).toBe(true);
+    expect(isReadOnlyCommand("cat link", r)).toBe(false);
+    expect(reviewPolicy("Read", { file_path: join(wt, "link") }, r)).toMatchObject({ behavior: "deny" });
   });
 });

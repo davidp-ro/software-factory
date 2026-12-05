@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 
 const READ_TOOLS = new Set([
@@ -21,15 +22,34 @@ export interface ReviewRoots {
   extra: string[];
 }
 
+// ---------- path confinement ----------
+
+/** Resolves symlinks in the longest existing prefix, so a link committed in the PR cannot point outside. */
+function realish(p: string): string {
+  let head = p;
+  const tail: string[] = [];
+  while (!existsSync(head)) {
+    const parent = dirname(head);
+    if (parent === head) return p;
+    tail.unshift(basename(head));
+    head = parent;
+  }
+  try {
+    return join(realpathSync(head), ...tail);
+  } catch {
+    return p;
+  }
+}
+
 function inside(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boolean {
+export function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boolean {
   if (p.startsWith("~")) return false;
-  const target = resolve(cwd, p);
-  return [roots.cwd, ...roots.extra].some((r) => inside(r, target));
+  const target = realish(resolve(cwd, p));
+  return [roots.cwd, ...roots.extra].some((r) => inside(realish(r), target));
 }
 
 // ---------- shell parsing ----------
@@ -101,102 +121,351 @@ function simpleCommands(tokens: Token[]): string[][] | null {
   return cmds.length ? cmds : null;
 }
 
-// ---------- per-command rules ----------
+// ---------- per-command flag allowlists ----------
 
-const GIT_SUBCOMMANDS = new Set([
-  "log",
-  "show",
-  "diff",
-  "blame",
-  "grep",
-  "ls-files",
-  "ls-tree",
-  "status",
-  "rev-parse",
-  "merge-base",
-  "cat-file",
-  "shortlog",
-  "describe",
-  "branch",
+interface Spec {
+  /** Short flags without a value; may be clustered. */
+  short?: string;
+  /** Short flags taking a value (attached or as the next word). */
+  shortArg?: string;
+  long?: string[];
+  longArg?: string[];
+  /** Allows `-20` style counts. */
+  numeric?: boolean;
+  /** Whether positional words are allowed (always confined when they resolve to a path). */
+  positional?: boolean;
+}
+
+const GIT_SPEC: Spec = {
+  // Deliberately no -O (git grep opens files in a pager program).
+  short: "abceghilnpqrstuvwxzACEFGHILMNPSUWX",
+  numeric: true,
+  positional: true,
+  long: [
+    "--oneline",
+    "--stat",
+    "--shortstat",
+    "--numstat",
+    "--name-only",
+    "--name-status",
+    "--graph",
+    "--decorate",
+    "--follow",
+    "--no-merges",
+    "--merges",
+    "--first-parent",
+    "--reverse",
+    "--patch",
+    "--all",
+    "--abbrev-commit",
+    "--no-color",
+    "--word-diff",
+    "--ignore-all-space",
+    "--ignore-space-change",
+    "--function-context",
+    "--cached",
+    "--staged",
+    "--merge-base",
+    "--find-renames",
+    "--summary",
+    "--porcelain",
+    "--short",
+    "--branch",
+    "--show-toplevel",
+    "--abbrev-ref",
+    "--verify",
+    "--is-ancestor",
+    "--line-number",
+    "--ignore-case",
+    "--count",
+    "--files-with-matches",
+    "--heading",
+    "--break",
+    "--show-function",
+    "--tags",
+    "--long",
+    "--exact-match",
+    "--root",
+    "--show-email",
+  ],
+  longArg: [
+    "--format",
+    "--pretty",
+    "--author",
+    "--since",
+    "--until",
+    "--after",
+    "--before",
+    "--grep",
+    "--max-count",
+    "--date",
+    "--color",
+    "--unified",
+    "--diff-filter",
+  ],
+};
+
+const SPECS: Record<string, Spec> = {
+  rg: {
+    short: "inSswvlcFxoUuHN",
+    shortArg: "egtTABCmM",
+    positional: true,
+    long: [
+      "--line-number",
+      "--ignore-case",
+      "--smart-case",
+      "--case-sensitive",
+      "--word-regexp",
+      "--invert-match",
+      "--files-with-matches",
+      "--count",
+      "--fixed-strings",
+      "--line-regexp",
+      "--only-matching",
+      "--multiline",
+      "--hidden",
+      "--no-ignore",
+      "--files",
+      "--json",
+      "--heading",
+      "--no-heading",
+      "--with-filename",
+      "--no-filename",
+    ],
+    longArg: [
+      "--glob",
+      "--iglob",
+      "--type",
+      "--type-not",
+      "--context",
+      "--before-context",
+      "--after-context",
+      "--max-count",
+      "--max-depth",
+      "--max-columns",
+      "--color",
+      "--sort",
+      "--regexp",
+    ],
+  },
+  grep: {
+    short: "nirlcvwEFxosHhIL",
+    shortArg: "eABCm",
+    positional: true,
+    long: [
+      "--line-number",
+      "--ignore-case",
+      "--recursive",
+      "--files-with-matches",
+      "--count",
+      "--invert-match",
+    ],
+    longArg: ["--include", "--exclude", "--exclude-dir", "--color", "--regexp", "--max-count", "--context"],
+  },
+  sort: {
+    short: "nrufhVbd",
+    shortArg: "kt",
+    positional: true,
+    long: ["--numeric-sort", "--reverse", "--unique"],
+    longArg: ["--key", "--field-separator"],
+  },
+  uniq: { short: "cdui" },
+  head: { shortArg: "nc", numeric: true, positional: true },
+  tail: { shortArg: "nc", numeric: true, positional: true },
+  cat: { short: "nbs", positional: true },
+  wc: { short: "lwcm", positional: true },
+  cut: { shortArg: "dfc", positional: true },
+  diff: {
+    short: "uqrNbwBi",
+    shortArg: "U",
+    positional: true,
+    long: ["--brief", "--recursive"],
+    longArg: ["--unified"],
+  },
+  ls: { short: "alhRtr1dFSA", positional: true },
+  file: { short: "bi", positional: true },
+  stat: { shortArg: "f", positional: true },
+  jq: { short: "rcSen", positional: true, longArg: ["--arg"] },
+  echo: { short: "n", positional: true },
+  pwd: {},
+  which: { positional: true },
+};
+
+const FIND_PREDICATES = new Set([
+  "-name",
+  "-iname",
+  "-type",
+  "-path",
+  "-ipath",
+  "-maxdepth",
+  "-mindepth",
+  "-size",
+  "-regex",
+  "-newer",
 ]);
-const GIT_BAD_FLAGS = /^(--output|-O|--open-files-in-pager|--ext-diff|--textconv|--no-index|--exec)/;
-const GIT_BRANCH_FLAGS = new Set(["-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--contains"]);
-const GH_API_BAD = /^(-X|--method|-f|-F|--field|--raw-field|--input|--hostname)/;
-const FIND_BAD = new Set([
-  "-exec",
-  "-execdir",
-  "-ok",
-  "-okdir",
-  "-delete",
-  "-fprint",
-  "-fprint0",
-  "-fprintf",
-  "-fls",
+const FIND_FLAGS = new Set(["-print", "-empty", "-not", "-o", "-a", "-or", "-and", "-prune"]);
+
+const GH_FLAGS = new Set([
+  "--comments",
+  "--paginate",
+  "--slurp",
+  "--name-only",
+  "--patch",
+  "--log",
+  "--log-failed",
+  "--include",
+  "-i",
+  "--silent",
 ]);
-const PLAIN = new Set([
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "file",
-  "stat",
-  "jq",
-  "grep",
-  "ls",
-  "cut",
-  "diff",
-  "echo",
-  "pwd",
-  "which",
+const GH_ARG_FLAGS = new Set([
+  "--json",
+  "--jq",
+  "-q",
+  "--template",
+  "-t",
+  "--job",
+  "--limit",
+  "-L",
+  "--state",
+  "-s",
+  "--author",
+  "--search",
+  "--base",
+  "--head",
+  "--header",
+  "-H",
+  "--color",
+  "--cache",
 ]);
 
-function argsOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
-  const [cmd, ...args] = argv as [string, ...string[]];
-  const values = args.map((a) => (a.startsWith("-") && a.includes("=") ? a.slice(a.indexOf("=") + 1) : a));
-  const pathsOk = values.every(
-    (v) =>
-      !(v.startsWith("/") || v.startsWith("../") || v.includes("/../") || v === "..") ||
-      allowedPath(v, roots, cwd),
-  );
-
-  switch (cmd) {
-    case "git": {
-      const sub = args[0];
-      if (!sub || !GIT_SUBCOMMANDS.has(sub)) return false;
-      if (sub === "branch") return args.slice(1).every((a) => GIT_BRANCH_FLAGS.has(a) || !a.startsWith("-"));
-      return pathsOk && !args.some((a) => GIT_BAD_FLAGS.test(a));
+function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string): boolean {
+  let positionalOnly = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (positionalOnly || a === "-" || !a.startsWith("-")) {
+      if (!spec.positional) return false;
+      if (!allowedPositional(a, roots, cwd)) return false;
+      continue;
     }
-    case "gh": {
-      const [a, b] = args;
-      if (a === "api") {
-        const endpoint = args.slice(1).find((x) => !x.startsWith("-"));
-        return (
-          !!endpoint &&
-          endpoint !== "graphql" &&
-          !endpoint.includes("://") &&
-          !args.some((x) => GH_API_BAD.test(x))
-        );
+    if (a === "--") {
+      positionalOnly = true;
+      continue;
+    }
+    if (spec.numeric && /^-\d+$/.test(a)) continue;
+    if (a.startsWith("--")) {
+      const [name, value] = a.split("=", 2) as [string, string | undefined];
+      if (spec.long?.includes(name) && value === undefined) continue;
+      if (spec.longArg?.includes(name)) {
+        if (value === undefined) i++;
+        continue;
       }
-      const ok =
-        (a === "pr" && ["view", "diff", "checks", "list"].includes(b ?? "")) ||
-        (a === "run" && ["view", "list"].includes(b ?? "")) ||
-        (a === "issue" && b === "view") ||
-        (a === "repo" && b === "view");
-      return (
-        ok && !args.some((x) => x.startsWith("-R") || x.startsWith("--repo") || x === "--web" || x === "-w")
+      return false;
+    }
+    const cluster = a.slice(1);
+    for (let k = 0; k < cluster.length; k++) {
+      const ch = cluster[k]!;
+      if (spec.short?.includes(ch)) continue;
+      if (spec.shortArg?.includes(ch)) {
+        if (k === cluster.length - 1) i++;
+        break;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Words that name an existing file, or look like paths, must stay inside the roots. */
+function allowedPositional(word: string, roots: ReviewRoots, cwd: string): boolean {
+  const looksLikePath =
+    word.startsWith("/") || word.startsWith("..") || word.includes("/..") || word.startsWith("~");
+  if (!looksLikePath && !existsSync(resolve(cwd, word))) return true;
+  return allowedPath(word, roots, cwd);
+}
+
+function commandOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
+  const [cmd, ...args] = argv as [string, ...string[]];
+  if (cmd === "git") {
+    const [sub, ...rest] = args;
+    if (sub === "branch") {
+      // Listing only: a positional name would create a branch unless it is a --list pattern or --contains commit.
+      const listing = rest.includes("--list");
+      return rest.every((a, i) =>
+        ["-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--contains"].includes(a)
+          ? true
+          : !a.startsWith("-") && (listing || rest[i - 1] === "--contains"),
       );
     }
-    case "rg":
-      return pathsOk && !args.some((a) => a.startsWith("--pre"));
-    case "find":
-      return pathsOk && !args.some((a) => FIND_BAD.has(a));
-    case "sort":
-      return pathsOk && !args.some((a) => a.startsWith("--output") || /^-[^-]*o/.test(a));
-    case "uniq":
-      return args.every((a) => a.startsWith("-"));
-    default:
-      return PLAIN.has(cmd) && pathsOk;
+    const subs = [
+      "log",
+      "show",
+      "diff",
+      "blame",
+      "grep",
+      "ls-files",
+      "ls-tree",
+      "status",
+      "rev-parse",
+      "merge-base",
+      "cat-file",
+      "shortlog",
+      "describe",
+    ];
+    return !!sub && subs.includes(sub) && checkArgs(rest, GIT_SPEC, roots, cwd);
   }
+  if (cmd === "gh") return ghOk(args);
+  if (cmd === "find") return findOk(args, roots, cwd);
+  const spec = SPECS[cmd];
+  return !!spec && checkArgs(args, spec, roots, cwd);
+}
+
+function ghOk(args: string[]): boolean {
+  const [a, b] = args;
+  let rest: string[];
+  if (a === "api") rest = args.slice(1);
+  else if (
+    (a === "pr" && ["view", "diff", "checks", "list"].includes(b ?? "")) ||
+    (a === "run" && ["view", "list"].includes(b ?? "")) ||
+    ((a === "issue" || a === "repo") && b === "view")
+  ) {
+    rest = args.slice(2);
+  } else return false;
+  const positional: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const x = rest[i]!;
+    if (!x.startsWith("-")) {
+      positional.push(x);
+      continue;
+    }
+    const [name, value] = x.split("=", 2) as [string, string | undefined];
+    if (GH_FLAGS.has(name) && value === undefined) continue;
+    if (GH_ARG_FLAGS.has(name)) {
+      if (value === undefined) i++;
+      continue;
+    }
+    return false;
+  }
+  if (a === "api")
+    return positional.length === 1 && positional[0] !== "graphql" && !positional[0]!.includes("://");
+  return positional.length <= 1;
+}
+
+function findOk(args: string[], roots: ReviewRoots, cwd: string): boolean {
+  let i = 0;
+  for (; i < args.length && !args[i]!.startsWith("-"); i++) {
+    if (!allowedPath(args[i]!, roots, cwd)) return false;
+  }
+  for (; i < args.length; i++) {
+    const a = args[i]!;
+    if (FIND_FLAGS.has(a)) continue;
+    if (FIND_PREDICATES.has(a) && i + 1 < args.length) {
+      if (a === "-newer" && !allowedPath(args[i + 1]!, roots, cwd)) return false;
+      i++;
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean {
@@ -210,7 +479,7 @@ export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean 
       cwd = resolve(cwd, argv[1]!);
       continue;
     }
-    if (!argsOk(argv, roots, cwd)) return false;
+    if (!commandOk(argv, roots, cwd)) return false;
   }
   return true;
 }
@@ -242,6 +511,6 @@ export function reviewPolicy(
   return {
     behavior: "deny",
     message:
-      "Review sessions are read-only: use Read, Grep, Glob, simple read-only git/gh commands inside the checkout, and the factory tools. No shell expansions, redirects or background jobs, and do not run the project's code.",
+      "Review sessions are read-only: use Read, Grep, Glob, simple read-only git/gh commands with common flags inside the checkout, and the factory tools. No shell expansions, redirects or background jobs, and do not run the project's code.",
   };
 }
