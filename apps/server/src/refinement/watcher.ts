@@ -373,13 +373,10 @@ function escalate(item: ItemRow, reason: string) {
 }
 
 /** Opens/extends the batch for new feedback and dispatches it when the window closes. */
-export async function maybeDispatch(
-  item: ItemRow,
-  pr: PrRow,
-  opts: { added: number; checksPending: boolean },
-) {
+export async function maybeDispatch(item: ItemRow, pr: PrRow, opts: { added: number; checks: CheckSummary }) {
   const s = getSettings();
   const t = Date.now();
+  if (!opts.checks.pending) resetPassingChecks(item, opts.checks);
   let batch = db
     .prepare("SELECT * FROM gh_batches WHERE pr_id = ? AND status = 'collecting' LIMIT 1")
     .get(pr.id) as BatchRow | undefined;
@@ -424,8 +421,19 @@ export async function maybeDispatch(
   if (pendingInteractions(itemThread(item.id)).some((p) => p.status === "pending")) return;
   const ready = t >= Date.parse(batch.quiet_deadline) || t >= Date.parse(batch.hard_deadline);
   if (!ready) return;
-  if (opts.checksPending && t < Date.parse(batch.opened_at) + s.batch.checksWaitCapSec * 1000) return;
+  if (opts.checks.pending && t < Date.parse(batch.opened_at) + s.batch.checksWaitCapSec * 1000) return;
   await dispatch(item, pr, batch);
+}
+
+/** A check that passes on the current head no longer counts toward the repeated-failure guard. */
+function resetPassingChecks(item: ItemRow, checks: CheckSummary) {
+  const guard = parseJson<{ checkFailures?: Record<string, number> }>(item.guard_json, {});
+  const failures = guard.checkFailures ?? {};
+  const failing = new Set(checks.failing.map((f) => f.name));
+  const kept = Object.fromEntries(Object.entries(failures).filter(([name]) => failing.has(name)));
+  if (Object.keys(kept).length !== Object.keys(failures).length) {
+    updateItem(item.id, { guard_json: JSON.stringify({ ...guard, checkFailures: kept }) });
+  }
 }
 
 async function dispatch(item: ItemRow, pr: PrRow, batch: BatchRow) {
@@ -463,14 +471,6 @@ async function dispatch(item: ItemRow, pr: PrRow, batch: BatchRow) {
     }
     return true;
   });
-  // Checks that are not failing anymore reset their counter.
-  const failingNow = new Set(
-    rows
-      .filter((r) => r.kind === "check")
-      .map((r) => String(parseJson<Record<string, unknown>>(r.extra, {}).name)),
-  );
-  for (const name of Object.keys(failures))
-    if (!failingNow.has(name) && !escalated.some((e) => e.kind === "check")) delete failures[name];
   updateItem(item.id, { guard_json: JSON.stringify({ ...guard, checkFailures: failures }) });
 
   for (const r of escalated) db.prepare("UPDATE gh_feedback SET state = 'escalated' WHERE id = ?").run(r.id);

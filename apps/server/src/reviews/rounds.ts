@@ -1,6 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createSdkMcpServer, type SDKResultMessage, tool } from "@anthropic-ai/claude-agent-sdk";
+import {
+  createSdkMcpServer,
+  type HookCallback,
+  type SDKResultMessage,
+  tool,
+} from "@anthropic-ai/claude-agent-sdk";
 import type {
   DraftComment,
   Finding,
@@ -75,6 +80,19 @@ function currentRound(prId: string): ReviewRound {
   return round;
 }
 
+const readOnlyHook: HookCallback = async (input) => {
+  if (input.hook_event_name !== "PreToolUse") return {};
+  const decision = reviewPolicy(input.tool_name, input.tool_input as Record<string, unknown>);
+  if (decision?.behavior !== "deny") return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: decision.message,
+    },
+  };
+};
+
 registerRole("review", {
   options: (session) => ({
     systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_CONTRACT },
@@ -82,6 +100,8 @@ registerRole("review", {
     allowedTools: ["Read", "Grep", "Glob", "mcp__factory__report_findings", "mcp__factory__propose_review"],
     disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
     additionalDirectories: [contextDir(prIdOf(session))],
+    // Permission rules from David's own settings could auto-allow commands; hooks run before them.
+    hooks: { PreToolUse: [{ hooks: [readOnlyHook] }] },
   }),
   policy: (_session, toolName, input) => reviewPolicy(toolName, input),
 });

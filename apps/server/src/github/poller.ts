@@ -210,7 +210,7 @@ async function pollItemPr(prId: string) {
     const { added, checks } = ingest(fresh, snap);
     if (added) updatePr(prId, { last_activity_at: now() });
     publishItem(item.id);
-    await maybeDispatch(getItemRow(item.id), getPrRow(prId), { added, checksPending: checks.pending });
+    await maybeDispatch(getItemRow(item.id), getPrRow(prId), { added, checks });
     const after = getItemRow(item.id);
     updatePr(prId, {
       next_poll_at: new Date(

@@ -11,6 +11,8 @@ const READ_TOOLS = new Set([
   "WebFetch",
   "WebSearch",
   "LSP",
+  "Skill",
+  "ToolSearch",
 ]);
 
 const SAFE_COMMANDS = [
