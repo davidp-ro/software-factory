@@ -276,16 +276,17 @@ const SPECS: Record<string, Spec> = {
   wc: { short: "lwcm", positional: true },
   cut: { shortArg: "dfc", positional: true },
   diff: {
-    short: "uqrNbwBi",
+    // No -r: recursive diff follows symlinks out of the checkout.
+    short: "uqNbwBi",
     shortArg: "U",
     positional: true,
-    long: ["--brief", "--recursive"],
+    long: ["--brief"],
     longArg: ["--unified"],
   },
   ls: { short: "alhRtr1dFSA", positional: true },
   file: { short: "bi", positional: true },
   stat: { shortArg: "f", positional: true },
-  jq: { short: "rcSen", positional: true, longArg: ["--arg"] },
+  jq: { short: "rcSen", positional: true },
   echo: { short: "n", positional: true },
   pwd: {},
   which: { positional: true },
@@ -355,10 +356,9 @@ function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string):
     if (a.startsWith("--")) {
       const [name, value] = a.split("=", 2) as [string, string | undefined];
       if (spec.long?.includes(name) && value === undefined) continue;
-      if (spec.longArg?.includes(name)) {
-        if (value === undefined) i++;
-        continue;
-      }
+      // Values only in --flag=value form: some of these take optional values, and skipping a separate
+      // word would let the tool see it as an operand we never checked.
+      if (spec.longArg?.includes(name) && value !== undefined) continue;
       return false;
     }
     const cluster = a.slice(1);
@@ -366,7 +366,10 @@ function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string):
       const ch = cluster[k]!;
       if (spec.short?.includes(ch)) continue;
       if (spec.shortArg?.includes(ch)) {
-        if (k === cluster.length - 1) i++;
+        if (k === cluster.length - 1) {
+          const value = args[++i];
+          if (value === undefined || !allowedPositional(value, roots, cwd)) return false;
+        }
         break;
       }
       return false;

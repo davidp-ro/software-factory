@@ -52,6 +52,8 @@ describe("isReadOnlyCommand", () => {
     "git branch --list 'feat/x'",
     "head -n 20 src/a.ts",
     "sort -k2 -t, a.csv | uniq -c",
+    "git log --pretty=format:%h --date=short",
+    "rg -g '*.ts' -C 3 foo src",
   ])("allows %s", (cmd) => expect(ro(cmd)).toBe(true));
 
   it.each([
@@ -83,6 +85,11 @@ describe("isReadOnlyCommand", () => {
     "git branch newbranch",
     "git branch -f main HEAD",
     "tail -f log",
+    "git log --pretty -c core.pager=sh",
+    "git log --color --output=/tmp/x",
+    "grep --include /etc/passwd x",
+    "diff -r a b",
+    "head -n /etc/passwd",
     "cat /etc/passwd",
     "cat ../../../.ssh/id_rsa",
     "cd / && cat etc/passwd",
