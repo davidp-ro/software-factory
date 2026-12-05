@@ -14,3 +14,12 @@ Scripts live in `apps/server/scripts/spikes/`. All runs used Haiku.
 | Session state | `system/session_state_changed` reports `running` / `requires_action` / `idle`. |
 
 Not spiked (needs a scratch GitHub repo): the 422 shape for an off-diff review comment. The poster validates anchors against GitHub's patch before posting and reports any API error on the confirm card without changing the payload.
+
+## Review sandbox (scripts/spikes/sandbox.ts)
+
+Claude Code's Bash sandbox (`sandbox.enabled`, `allowUnsandboxedCommands: false`) plus `permissions.blockReadsOutsideWorkingDirectories`:
+
+- Reads outside the working directories (`~/.zshrc`) and writes inside the checkout are denied by the OS.
+- Network outside `allowedDomains` fails (curl to example.com).
+- `gh` needs read access to `~/.config/gh`, Mach lookup to `com.apple.trustd*` / `com.apple.SecurityServer` for TLS verification (otherwise `OSStatus -26276`), and `GH_TOKEN` in the environment because the keychain is not reachable.
+- `git` in a worktree needs read access to the main repository's `.git`.
