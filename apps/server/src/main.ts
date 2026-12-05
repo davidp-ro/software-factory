@@ -11,7 +11,7 @@ import { createApp } from "./http/app";
 import { recoverItems } from "./items/lifecycle";
 import "./items/linear";
 import { startJobs } from "./jobs";
-import { recoverReviews } from "./reviews/rounds";
+import { recoverReviews, refreshReviewToken } from "./reviews/rounds";
 import { errorMessage, log } from "./util";
 
 /** Agent processes left over from a previous daemon run would race with resumed sessions. */
@@ -64,6 +64,7 @@ async function main() {
   holdAwake();
   void refreshModels();
   void refreshPlugins();
+  void refreshReviewToken();
 
   let stopping = false;
   const shutdown = (signal: string) => {

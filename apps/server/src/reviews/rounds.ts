@@ -1,8 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   createSdkMcpServer,
   type HookCallback,
+  type Options,
   type SDKResultMessage,
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -23,7 +25,7 @@ import { REVIEW_CONTRACT } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { config } from "../config";
 import { db, tx } from "../db";
-import { git } from "../exec";
+import { gh, git } from "../exec";
 import {
   getPr,
   type PrFile,
@@ -100,6 +102,31 @@ function readOnlyHook(roots: ReviewRoots): HookCallback {
   };
 }
 
+let ghToken: string | undefined;
+
+/** The sandbox cannot reach the keychain, so `gh` inside review sessions gets the token from the environment. */
+export async function refreshReviewToken() {
+  ghToken = (await gh(["auth", "token"]).catch(() => "")).trim() || undefined;
+}
+
+/** OS-level containment beneath the policy: no writes, no reads outside the checkout, network to GitHub only. */
+function reviewSandbox(session: SessionRow): Options["sandbox"] {
+  const repoPath = getWorkspace(getPrRow(prIdOf(session)).workspace_id).repoPath;
+  return {
+    enabled: true,
+    autoAllowBashIfSandboxed: false,
+    allowUnsandboxedCommands: false,
+    filesystem: {
+      denyWrite: [session.cwd, contextDir(prIdOf(session))],
+      allowRead: [join(repoPath, ".git"), join(homedir(), ".config", "gh"), join(homedir(), ".gitconfig")],
+    },
+    network: {
+      allowedDomains: ["github.com", "api.github.com"],
+      allowMachLookup: ["com.apple.trustd.agent", "com.apple.trustd", "com.apple.SecurityServer"],
+    },
+  };
+}
+
 registerRole("review", {
   options: (session) => ({
     systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_CONTRACT },
@@ -109,6 +136,9 @@ registerRole("review", {
     allowedTools: ["mcp__factory__report_findings", "mcp__factory__propose_review"],
     disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
     additionalDirectories: [contextDir(prIdOf(session))],
+    sandbox: reviewSandbox(session),
+    settings: { permissions: { blockReadsOutsideWorkingDirectories: true } },
+    ...(ghToken ? { env: { GH_TOKEN: ghToken } } : {}),
     // Permission rules from David's own settings could auto-allow commands; hooks run before them.
     hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session))] }] },
   }),
@@ -417,6 +447,7 @@ async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound[
   const repo = { owner: ws.ghOwner, name: ws.ghRepo };
   const thread = reviewThread(prId);
   try {
+    await refreshReviewToken();
     const wt = await ensureReviewWorktree(ws, pr.number, round.roundNo);
     let files = await prFiles(repo, pr.number);
     const details = await prDetails(repo, pr.number);
