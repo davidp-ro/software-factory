@@ -59,7 +59,7 @@ import {
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { annotateFiles, buildDiffIndex, permalink, resolveAnchor, type Side } from "./diff-index";
-import { reviewPolicy } from "./policy";
+import { type ReviewRoots, reviewPolicy } from "./policy";
 
 const ACTIVE: ReviewRound["status"][] = ["preparing", "reviewing", "posting"];
 
@@ -80,30 +80,39 @@ function currentRound(prId: string): ReviewRound {
   return round;
 }
 
-const readOnlyHook: HookCallback = async (input) => {
-  if (input.hook_event_name !== "PreToolUse") return {};
-  const decision = reviewPolicy(input.tool_name, input.tool_input as Record<string, unknown>);
-  if (decision?.behavior !== "deny") return {};
-  return {
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: decision.message,
-    },
+const rootsOf = (session: SessionRow): ReviewRoots => ({
+  cwd: session.cwd,
+  extra: [contextDir(prIdOf(session))],
+});
+
+function readOnlyHook(roots: ReviewRoots): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const decision = reviewPolicy(input.tool_name, input.tool_input as Record<string, unknown>, roots);
+    if (decision?.behavior !== "deny") return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: decision.message,
+      },
+    };
   };
-};
+}
 
 registerRole("review", {
   options: (session) => ({
     systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_CONTRACT },
+    // The checkout is the PR author's code: never load its project settings, hooks, MCP servers or skills.
+    settingSources: ["user"],
     mcpServers: { factory: reviewTools(session) },
-    allowedTools: ["Read", "Grep", "Glob", "mcp__factory__report_findings", "mcp__factory__propose_review"],
+    allowedTools: ["mcp__factory__report_findings", "mcp__factory__propose_review"],
     disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
     additionalDirectories: [contextDir(prIdOf(session))],
     // Permission rules from David's own settings could auto-allow commands; hooks run before them.
-    hooks: { PreToolUse: [{ hooks: [readOnlyHook] }] },
+    hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session))] }] },
   }),
-  policy: (_session, toolName, input) => reviewPolicy(toolName, input),
+  policy: (session, toolName, input) => reviewPolicy(toolName, input, rootsOf(session)),
 });
 
 // ---------- tools ----------

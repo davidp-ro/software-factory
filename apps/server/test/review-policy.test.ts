@@ -1,44 +1,111 @@
 import { describe, expect, it } from "vitest";
-import { isReadOnlyCommand, reviewPolicy } from "../src/reviews/policy";
+import { isReadOnlyCommand, reviewPolicy, tokenize } from "../src/reviews/policy";
+
+const roots = { cwd: "/wt/review-pr-7", extra: ["/ctx/pr-1"] };
+const ro = (cmd: string) => isReadOnlyCommand(cmd, roots);
+
+describe("tokenize", () => {
+  it("splits words and operators and keeps quoted text", () => {
+    expect(tokenize(`rg -n 'a | b' src | head -5`)).toEqual([
+      { word: "rg" },
+      { word: "-n" },
+      { word: "a | b" },
+      { word: "src" },
+      { op: "|" },
+      { word: "head" },
+      { word: "-5" },
+    ]);
+  });
+  it.each([
+    "a & b",
+    "a $(b)",
+    "a `b`",
+    "a > b",
+    "(a)",
+    "{ a; }",
+    "ls *",
+    String.raw`a \; b`,
+    'echo "$HOME"',
+    "a # b",
+    "cat ~/x",
+    "'open",
+  ])("rejects %s", (cmd) => expect(tokenize(cmd)).toBeNull());
+});
 
 describe("isReadOnlyCommand", () => {
   it.each([
     "git log --oneline -20",
     "git diff main...HEAD -- src/a.ts",
+    "git log main..HEAD",
     "git branch -a",
     "gh pr view 12 --comments",
-    "gh api repos/o/r/pulls/12/comments",
+    "gh api repos/o/r/pulls/12/comments --paginate",
     "rg -n 'foo' src | head -50",
     "cd packages/api && git blame src/x.ts",
     "find . -name '*.ts'",
-  ])("allows %s", (cmd) => expect(isReadOnlyCommand(cmd)).toBe(true));
+    "cat /ctx/pr-1/r1.diff.md",
+    "ls -la; git status",
+  ])("allows %s", (cmd) => expect(ro(cmd)).toBe(true));
 
   it.each([
     "pnpm test",
+    "git log & rm -rf .",
     "git push origin HEAD",
+    "git -c core.pager=sh log",
     "git branch -D main",
     "git diff --output=/tmp/x",
-    "gh api -X POST repos/o/r/issues/1/comments -f body=hi",
-    "gh api graphql -f query='mutation {}'",
+    "git diff --no-index /etc/passwd a",
+    "gh api -X POST repos/o/r/issues/1/comments",
+    "gh api -XPOST repos/o/r/issues/1/comments",
+    "gh api --method=PATCH repos/o/r",
+    "gh api repos/o/r/issues -fbody=hi",
+    "gh api graphql",
+    "gh api https://evil.example/x",
+    "gh pr view 1 -R other/repo",
     "gh pr comment 12 --body hi",
     "find . -execdir rm {} +",
     "find . -delete",
     "sort -o out.txt in.txt",
+    "sort -uo out.txt in.txt",
+    "uniq in.txt out.txt",
     "rg --pre ./evil.sh foo",
+    "cat /etc/passwd",
+    "cat ../../../.ssh/id_rsa",
+    "cd / && cat etc/passwd",
     "cat a > b",
     "echo $(rm -rf .)",
     "ls | xargs rm",
     "git log\nrm -rf .",
     "FOO=1 git log",
-  ])("denies %s", (cmd) => expect(isReadOnlyCommand(cmd)).toBe(false));
+    "",
+  ])("denies %s", (cmd) => expect(ro(cmd)).toBe(false));
 });
 
 describe("reviewPolicy", () => {
-  it("asks David for questions, allows reads, denies edits", () => {
-    expect(reviewPolicy("AskUserQuestion", {})).toBeNull();
-    expect(reviewPolicy("Read", { file_path: "a" })).toMatchObject({ behavior: "allow" });
-    expect(reviewPolicy("mcp__factory__report_findings", {})).toMatchObject({ behavior: "allow" });
-    expect(reviewPolicy("Edit", {})).toMatchObject({ behavior: "deny" });
-    expect(reviewPolicy("Bash", { command: "pnpm install" })).toMatchObject({ behavior: "deny" });
+  it("asks David for questions and web access", () => {
+    expect(reviewPolicy("AskUserQuestion", {}, roots)).toBeNull();
+    expect(reviewPolicy("WebFetch", { url: "https://x" }, roots)).toBeNull();
+    expect(reviewPolicy("WebSearch", { query: "x" }, roots)).toBeNull();
+  });
+  it("allows reads inside the checkout and context dir only", () => {
+    expect(reviewPolicy("Read", { file_path: "/wt/review-pr-7/src/a.ts" }, roots)).toMatchObject({
+      behavior: "allow",
+    });
+    expect(reviewPolicy("Read", { file_path: "/ctx/pr-1/r1.diff.md" }, roots)).toMatchObject({
+      behavior: "allow",
+    });
+    expect(reviewPolicy("Grep", { pattern: "x" }, roots)).toMatchObject({ behavior: "allow" });
+    expect(reviewPolicy("Read", { file_path: "/Users/me/.ssh/id_rsa" }, roots)).toMatchObject({
+      behavior: "deny",
+    });
+    expect(reviewPolicy("Grep", { pattern: "x", path: "/wt/review-pr-7/../other" }, roots)).toMatchObject({
+      behavior: "deny",
+    });
+  });
+  it("denies edits and other tools", () => {
+    expect(reviewPolicy("mcp__factory__report_findings", {}, roots)).toMatchObject({ behavior: "allow" });
+    expect(reviewPolicy("Edit", {}, roots)).toMatchObject({ behavior: "deny" });
+    expect(reviewPolicy("mcp__plugin_x__write", {}, roots)).toMatchObject({ behavior: "deny" });
+    expect(reviewPolicy("Bash", { command: "pnpm install" }, roots)).toMatchObject({ behavior: "deny" });
   });
 });
