@@ -44,7 +44,7 @@ export function Chip({
     <span
       title={title}
       className={cx(
-        "inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[3px] border px-1.5 text-2xs font-medium",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border px-1.5 text-2xs font-medium",
         tone ? cx(TONE_TEXT[tone], "border-current/30") : "border-line text-muted",
         className,
       )}
@@ -67,7 +67,7 @@ export function ModeChip({ mode, compact }: { mode: Mode; compact?: boolean }) {
     <span
       title={MODE_LABEL[mode]}
       className={cx(
-        "inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[3px] border border-current/30 px-1.5 text-2xs font-medium",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border border-current/30 px-1.5 text-2xs font-medium",
         MODE_COLOR[mode],
       )}
     >
@@ -82,7 +82,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
     <span
       title={`${count} waiting on you`}
       className={cx(
-        "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-[12px] font-semibold text-andon-fg tabular-nums",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-2xs font-semibold text-andon-fg tabular-nums",
         className,
       )}
     >
@@ -93,7 +93,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[3px] border border-line bg-raised px-1 font-mono text-[12px] text-muted">
+    <kbd className="inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] items-center justify-center rounded-[3px] border border-line bg-raised px-1 font-mono text-2xs text-muted">
       {children}
     </kbd>
   );

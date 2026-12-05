@@ -22,6 +22,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
+import { DEFAULT_APPEARANCE } from "@sf/shared";
 import { bus } from "./bus";
 import { db } from "./db";
 import { newId, now, parseJson } from "./util";
@@ -67,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   notifications: true,
   publicUrl: "",
+  appearance: DEFAULT_APPEARANCE,
 };
 
 export function kvGet<T>(key: string, fallback: T): T {

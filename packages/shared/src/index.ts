@@ -358,6 +358,34 @@ export interface RoleDefaults {
   effort: Effort;
 }
 
+export interface FontChoice {
+  preset: "plex" | "system" | "custom";
+  /** Font family name for the custom preset, as installed on this Mac. */
+  custom: string;
+}
+
+export interface Appearance {
+  theme: "system" | "dark" | "light";
+  /** Body text size in px; the rest of the type scale follows it. */
+  fontSize: number;
+  font: FontChoice;
+  monoFont: FontChoice;
+  /** Hex colors; empty means the theme default. */
+  attentionColor: string;
+  accentColor: string;
+}
+
+export const FONT_SIZE_RANGE = { min: 12, max: 17 } as const;
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  theme: "system",
+  fontSize: 14,
+  font: { preset: "plex", custom: "" },
+  monoFont: { preset: "plex", custom: "" },
+  attentionColor: "",
+  accentColor: "",
+};
+
 export interface Settings {
   defaults: {
     prep: RoleDefaults;
@@ -375,6 +403,7 @@ export interface Settings {
   bots: { actionable: string[]; ignored: string[] };
   notifications: boolean;
   publicUrl: string;
+  appearance: Appearance;
 }
 
 export interface Bootstrap {

@@ -14,6 +14,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
+import { DEFAULT_APPEARANCE } from "@sf/shared";
 
 const NOW = Date.now();
 export const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -67,6 +68,7 @@ export const settings: Settings = {
   },
   notifications: true,
   publicUrl: "http://localhost:4318",
+  appearance: DEFAULT_APPEARANCE,
 };
 
 export const health: Health = {

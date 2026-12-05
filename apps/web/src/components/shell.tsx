@@ -3,10 +3,11 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { GitPullRequest, Hammer, LayoutGrid, Settings } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { Toaster } from "sonner";
+import { applyAppearance } from "../lib/appearance";
 import { cx } from "../lib/format";
 import { isTyping } from "../lib/keys";
 import { useConnected } from "../lib/live";
-import { bootstrapQuery, useHealth, useNeedsYou } from "../lib/queries";
+import { bootstrapQuery, useHealth, useNeedsYou, useSettings } from "../lib/queries";
 import { useStream } from "../lib/stream";
 import { Kbd, Lamp, NeedsYou, Spinner } from "./ui/bits";
 import { Button } from "./ui/button";
@@ -14,6 +15,7 @@ import { UsageBar } from "./usage";
 
 export function Shell() {
   const { data, error, refetch, isFetching } = useQuery(bootstrapQuery());
+  const theme = data?.settings.appearance.theme ?? "system";
   return (
     <>
       {data ? (
@@ -35,7 +37,7 @@ export function Shell() {
         </div>
       )}
       <Toaster
-        theme="system"
+        theme={theme}
         position="bottom-right"
         toastOptions={{
           style: {
@@ -43,7 +45,7 @@ export function Shell() {
             border: "1px solid var(--line-strong)",
             color: "var(--fg)",
             fontFamily: "var(--font-sans)",
-            fontSize: "12px",
+            fontSize: "var(--text-xs)",
           },
         }}
       />
@@ -53,6 +55,7 @@ export function Shell() {
 
 function Live() {
   useStream();
+  useAppearance();
   useBadge();
   useGlobalKeys();
   return (
@@ -63,6 +66,11 @@ function Live() {
       </main>
     </div>
   );
+}
+
+function useAppearance() {
+  const appearance = useSettings().appearance;
+  useEffect(() => applyAppearance(appearance), [appearance]);
 }
 
 function useBadge() {

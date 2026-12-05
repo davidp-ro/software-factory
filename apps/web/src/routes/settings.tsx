@@ -1,5 +1,5 @@
 import type { Effort, RoleDefaults, Settings } from "@sf/shared";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "../components/pane";
 import { Spinner } from "../components/ui/bits";
@@ -11,6 +11,7 @@ import { api } from "../lib/api";
 import { useDraft } from "../lib/draft";
 import { cx } from "../lib/format";
 import { toastError, useInstalledPlugins, useModels, useSettings } from "../lib/queries";
+import { AppearanceSettings } from "./appearance";
 import { WorkspacesSection } from "./workspaces";
 
 const ROLES: { key: keyof Settings["defaults"]; label: string; hint: string }[] = [
@@ -23,7 +24,12 @@ const ROLES: { key: keyof Settings["defaults"]; label: string; hint: string }[] 
 
 export function SettingsPage() {
   const settings = useSettings();
-  const { draft, set, dirty, patch, reset } = useDraft(settings);
+  // Appearance saves on its own; keeping it out of the draft stops Save from reverting it.
+  const general = useMemo(() => {
+    const { appearance: _, ...rest } = settings;
+    return rest;
+  }, [settings]);
+  const { draft, set, dirty, patch, reset } = useDraft(general);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -52,6 +58,9 @@ export function SettingsPage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[920px] flex-col px-6 pb-16">
+          <Row title="Appearance" description="Applies right away and saves automatically.">
+            <AppearanceSettings />
+          </Row>
           <Row
             title="Models"
             description="Default model and effort per agent role. Items can override these."
