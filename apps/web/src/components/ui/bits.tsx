@@ -82,7 +82,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
     <span
       title={`${count} waiting on you`}
       className={cx(
-        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-[11px] font-semibold text-andon-fg tabular-nums",
+        "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-[12px] font-semibold text-andon-fg tabular-nums",
         className,
       )}
     >
@@ -93,7 +93,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-[3px] border border-line bg-raised px-1 font-mono text-[11px] text-muted">
+    <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[3px] border border-line bg-raised px-1 font-mono text-[12px] text-muted">
       {children}
     </kbd>
   );

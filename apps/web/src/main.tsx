@@ -1,4 +1,5 @@
 import "./styles.css";
+import { registerSW } from "virtual:pwa-register";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -20,5 +21,8 @@ async function start() {
     </StrictMode>,
   );
 }
+
+// With autoUpdate this reloads the page as soon as a new build takes over.
+if (import.meta.env.PROD) registerSW({ immediate: true });
 
 void start();
