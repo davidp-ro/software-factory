@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Software Factory</title>
+  <rect width="512" height="512" rx="112" fill="#15171b"/>
+  <rect x="120" y="136" width="272" height="56" rx="14" fill="#dde1e6"/>
+  <rect x="120" y="228" width="196" height="56" rx="14" fill="#dde1e6"/>
+  <rect x="120" y="320" width="120" height="56" rx="14" fill="#dde1e6"/>
+  <circle cx="352" cy="348" r="34" fill="#f2c230"/>
+</svg>
