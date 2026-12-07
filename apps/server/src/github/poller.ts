@@ -1,4 +1,5 @@
 import type { Workspace } from "@sf/shared";
+import { getHealth } from "../agents/limits";
 import { supervisor } from "../agents/supervisor";
 import { db } from "../db";
 import { enqueueJob } from "../jobs";
@@ -22,7 +23,16 @@ import {
   updatePr,
 } from "../store";
 import { errorMessage, log, newId, now } from "../util";
-import { getPr, type InboxPr, prSnapshot, type RepoRef, reviewInbox } from "./api";
+import {
+  getPr,
+  type InboxPr,
+  inboxEntries,
+  prSnapshot,
+  prsByNodeId,
+  type RepoRef,
+  reviewInbox,
+  sameLogin,
+} from "./api";
 
 const repoOf = (ws: Workspace): RepoRef => ({ owner: ws.ghOwner, name: ws.ghRepo });
 
@@ -41,8 +51,8 @@ function upsertReviewPr(
   if (!existing) {
     const id = newId();
     db.prepare(
-      `INSERT INTO prs (id, workspace_id, role, node_id, number, url, title, author, source, request_active, head_ref, head_sha, base_ref, state, is_draft, updated_at_gh, created_at, updated_at)
-       VALUES (?, ?, 'review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO prs (id, workspace_id, role, node_id, number, url, title, author, source, request_active, head_ref, head_sha, base_ref, state, review_decision, is_draft, updated_at_gh, created_at, updated_at)
+       VALUES (?, ?, 'review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       ws.id,
@@ -57,6 +67,7 @@ function upsertReviewPr(
       pr.headRefOid,
       pr.baseRefName,
       pr.state,
+      pr.reviewDecision,
       pr.isDraft ? 1 : 0,
       pr.updatedAt,
       ts,
@@ -75,6 +86,7 @@ function upsertReviewPr(
     head_sha: pr.headRefOid,
     base_ref: pr.baseRefName,
     state: pr.state,
+    review_decision: pr.reviewDecision,
     is_draft: pr.isDraft ? 1 : 0,
     updated_at_gh: pr.updatedAt,
     request_active: requestActive,
@@ -91,13 +103,9 @@ async function pollInbox(ws: Workspace) {
   const inbox = await reviewInbox(repo, ws.reviewTeamSlug);
   const seededKey = `inbox_seeded:${ws.id}`;
   const seeded = kvGet(seededKey, false);
+  const viewer = getHealth().gh.login;
   const seen = new Set<number>();
-  const entries: [InboxPr, "user" | "team"][] = [
-    ...inbox.user.map((p): [InboxPr, "user"] => [p, "user"]),
-    ...inbox.team.map((p): [InboxPr, "team"] => [p, "team"]),
-  ];
-  for (const [pr, source] of entries) {
-    if (seen.has(pr.number)) continue;
+  for (const [pr, source] of inboxEntries(inbox, viewer)) {
     seen.add(pr.number);
     const { id, requested } = upsertReviewPr(ws, pr, source);
     if (requested && seeded) {
@@ -110,27 +118,40 @@ async function pollInbox(ws: Workspace) {
   }
   if (!seeded) kvSet(seededKey, true);
 
-  // Rows that left the inbox: the request was removed or fulfilled, or the PR closed.
-  const stale = db
-    .prepare(
-      "SELECT * FROM prs WHERE workspace_id = ? AND role = 'review' AND state = 'OPEN' AND dismissed_at IS NULL",
-    )
+  const listed = db
+    .prepare("SELECT * FROM prs WHERE workspace_id = ? AND role = 'review' AND dismissed_at IS NULL")
     .all(ws.id) as PrRow[];
+  const isOwn = (r: PrRow) => r.source !== "manual" && sameLogin(r.author, viewer);
+
+  // David's own PRs that came in through a team request before they were filtered out.
+  for (const row of listed.filter(isOwn)) {
+    updatePr(row.id, { dismissed_at: now() });
+    publishReview(row.id);
+  }
+
+  // Rows that left the inbox: the request was removed or fulfilled, or the PR closed.
+  const stale = listed.filter((r) => r.state === "OPEN" && !seen.has(r.number) && !isOwn(r));
+  for (const row of stale) if (row.request_active) updatePr(row.id, { request_active: 0 });
+  const fresh = new Map<string, InboxPr>();
+  try {
+    const ids = stale.map((r) => r.node_id).filter((id): id is string => !!id);
+    for (const pr of await prsByNodeId(ids)) fresh.set(pr.id, pr);
+  } catch (err) {
+    log.warn(`refresh of ${ws.ghRepo} review PRs failed`, errorMessage(err));
+  }
   for (const row of stale) {
-    if (seen.has(row.number)) continue;
-    if (row.request_active) updatePr(row.id, { request_active: 0 });
-    try {
-      const pr = await getPr(repo, row.number);
+    let pr = row.node_id ? fresh.get(row.node_id) : undefined;
+    if (!pr && !row.node_id) pr = await getPr(repo, row.number).catch(() => undefined);
+    if (pr) {
       updatePr(row.id, {
         state: pr.state,
+        review_decision: pr.reviewDecision,
         title: pr.title,
         head_sha: pr.headRefOid,
         head_ref: pr.headRefName,
         is_draft: pr.isDraft ? 1 : 0,
         updated_at_gh: pr.updatedAt,
       });
-    } catch (err) {
-      log.warn(`refresh of ${ws.ghRepo}#${row.number} failed`, errorMessage(err));
     }
     publishReview(row.id);
   }
@@ -150,7 +171,9 @@ export async function addReviewPr(ws: Workspace, ref: string): Promise<string> {
   }
   const pr = await getPr(repoOf(ws), Number(match[1]));
   const { id } = upsertReviewPr(ws, pr, "manual");
-  updatePr(id, { dismissed_at: null });
+  // Added by hand, so the own-PR filter leaves it alone.
+  const own = sameLogin(pr.author?.login, getHealth().gh.login);
+  updatePr(id, { dismissed_at: null, ...(own ? { source: "manual" } : {}) });
   publishReview(id);
   return id;
 }

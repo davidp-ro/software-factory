@@ -1,13 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { GitPullRequest, Hammer, LayoutGrid, Settings } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { ChevronRight, GitPullRequest, Hammer, LayoutGrid, MessageSquare, Settings } from "lucide-react";
+import { Collapsible } from "radix-ui";
+import { type ReactNode, useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { applyAppearance } from "../lib/appearance";
 import { cx } from "../lib/format";
 import { isTyping } from "../lib/keys";
 import { useConnected } from "../lib/live";
-import { bootstrapQuery, useHealth, useNeedsYou, useSettings } from "../lib/queries";
+import {
+  bootstrapQuery,
+  type NeedsYouCounts,
+  NO_NEEDS,
+  useHealth,
+  useNeedsYou,
+  useSettings,
+  useWorkspaces,
+} from "../lib/queries";
 import { useStream } from "../lib/stream";
 import { Kbd, Lamp, NeedsYou, Spinner } from "./ui/bits";
 import { Button } from "./ui/button";
@@ -86,10 +95,17 @@ function useBadge() {
   }, [total]);
 }
 
-const GO_KEYS = { o: "/overview", i: "/implement", r: "/review", s: "/settings" } as const;
+const SECTIONS = ["implement", "review", "chat"] as const;
+type Section = (typeof SECTIONS)[number];
+const SECTION_KEYS: Record<string, Section> = { i: "implement", r: "review", c: "chat" };
 
+/** g then a key: o/s go to Overview/Settings, i/r/c to a section of the current (or first) workspace. */
 function useGlobalKeys() {
   const navigate = useNavigate();
+  const workspaces = useWorkspaces();
+  const { workspaceId } = useParams({ strict: false });
+  const target = workspaces.some((w) => w.id === workspaceId) ? workspaceId : workspaces[0]?.id;
+
   useEffect(() => {
     let armed = 0;
     const onKey = (e: KeyboardEvent) => {
@@ -98,64 +114,181 @@ function useGlobalKeys() {
         armed = Date.now();
         return;
       }
-      const to = GO_KEYS[e.key as keyof typeof GO_KEYS];
-      if (to && Date.now() - armed < 1200) {
+      if (Date.now() - armed >= 1200) return;
+      const section = SECTION_KEYS[e.key];
+      if (e.key === "o" || e.key === "s") {
         armed = 0;
         e.preventDefault();
-        void navigate({ to });
+        void navigate({ to: e.key === "o" ? "/overview" : "/settings" });
+      } else if (section && target) {
+        armed = 0;
+        e.preventDefault();
+        void navigate({ to: SECTION_PATH[section], params: { workspaceId: target } });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
+  }, [navigate, target]);
+}
+
+const SECTION_PATH = {
+  implement: "/w/$workspaceId/implement",
+  review: "/w/$workspaceId/review",
+  chat: "/w/$workspaceId/chat",
+} as const;
+
+const SECTION_NAV: Record<
+  Section,
+  { label: string; icon: ReactNode; key: string; count: keyof NeedsYouCounts }
+> = {
+  implement: { label: "Implement", icon: <Hammer size={15} />, key: "i", count: "items" },
+  review: { label: "Review", icon: <GitPullRequest size={15} />, key: "r", count: "reviews" },
+  chat: { label: "Chat", icon: <MessageSquare size={15} />, key: "c", count: "chats" },
+};
+
+const COLLAPSED_KEY = "sf.sidebar.collapsed";
+
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggle = (id: string) =>
+    setCollapsed((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  return { collapsed, toggle };
 }
 
 function Sidebar() {
   const needs = useNeedsYou();
+  const workspaces = useWorkspaces();
+  const { workspaceId: current } = useParams({ strict: false });
+  const { collapsed, toggle } = useCollapsed();
+
   return (
     <nav className="flex w-[212px] shrink-0 flex-col border-r border-line bg-panel">
-      <div className="flex h-12 items-center gap-2.5 px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 px-4">
         <img src="/icon.svg" alt="" className="size-5" />
         <span className="text-sm font-semibold tracking-tight">Software Factory</span>
       </div>
-      <div className="flex flex-col gap-0.5 px-2 py-2">
-        <NavItem
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2">
+        <NavLink
           to="/overview"
           icon={<LayoutGrid size={15} />}
           label="Overview"
           keyHint="o"
           count={needs.total}
         />
-        <NavItem
-          to="/implement"
-          icon={<Hammer size={15} />}
-          label="Implement"
-          keyHint="i"
-          count={needs.items}
-        />
-        <NavItem
-          to="/review"
-          icon={<GitPullRequest size={15} />}
-          label="Review"
-          keyHint="r"
-          count={needs.reviews}
-        />
-        <NavItem to="/settings" icon={<Settings size={15} />} label="Settings" keyHint="s" count={0} />
+        {workspaces.length === 0 ? (
+          <Link
+            to="/settings"
+            className="mt-2 rounded-md border border-dashed border-line px-2 py-2 text-xs text-muted hover:border-line-strong hover:text-fg"
+          >
+            Add a workspace in Settings to get started.
+          </Link>
+        ) : (
+          workspaces.map((ws) => (
+            <WorkspaceGroup
+              key={ws.id}
+              id={ws.id}
+              name={ws.name}
+              repo={`${ws.ghOwner}/${ws.ghRepo}`}
+              needs={needs.byWorkspace[ws.id] ?? NO_NEEDS}
+              open={ws.id === current || !collapsed.includes(ws.id)}
+              current={ws.id === current}
+              onToggle={() => toggle(ws.id)}
+            />
+          ))
+        )}
+        <div className="mt-2">
+          <NavLink to="/settings" icon={<Settings size={15} />} label="Settings" keyHint="s" count={0} />
+        </div>
       </div>
-      <div className="flex-1" />
       <SidebarHealth />
     </nav>
   );
 }
 
-function NavItem({
+function WorkspaceGroup({
+  id,
+  name,
+  repo,
+  needs,
+  open,
+  current,
+  onToggle,
+}: {
+  id: string;
+  name: string;
+  repo: string;
+  needs: NeedsYouCounts;
+  open: boolean;
+  current: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Collapsible.Root open={open} onOpenChange={() => !current && onToggle()} className="mt-2">
+      <Collapsible.Trigger
+        title={current ? repo : `${repo} (click to ${open ? "collapse" : "expand"})`}
+        className="group flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted"
+      >
+        <ChevronRight
+          size={12}
+          className={cx("shrink-0 transition-transform", open && "rotate-90", current && "opacity-40")}
+        />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {!open && <NeedsYou count={needs.total} />}
+      </Collapsible.Trigger>
+      <Collapsible.Content className="flex flex-col gap-0.5">
+        {SECTIONS.map((section) => {
+          const nav = SECTION_NAV[section];
+          return (
+            <Link
+              key={section}
+              to={SECTION_PATH[section]}
+              params={{ workspaceId: id }}
+              className="group flex h-8 items-center gap-2.5 rounded-md pr-2 pl-5 text-sm text-muted hover:bg-raised hover:text-fg"
+              activeProps={{ className: "bg-raised !text-fg" }}
+            >
+              {nav.icon}
+              <span className="flex-1">{nav.label}</span>
+              <NavEnd count={needs[nav.count]} keyHint={current ? nav.key : undefined} />
+            </Link>
+          );
+        })}
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
+function NavEnd({ count, keyHint }: { count: number; keyHint?: string }) {
+  if (count > 0) return <NeedsYou count={count} />;
+  if (!keyHint) return null;
+  return (
+    <span className="hidden items-center gap-0.5 group-hover:flex">
+      <Kbd>g</Kbd>
+      <Kbd>{keyHint}</Kbd>
+    </span>
+  );
+}
+
+function NavLink({
   to,
   icon,
   label,
   keyHint,
   count,
 }: {
-  to: "/overview" | "/implement" | "/review" | "/settings";
+  to: "/overview" | "/settings";
   icon: ReactNode;
   label: string;
   keyHint: string;
@@ -169,14 +302,7 @@ function NavItem({
     >
       {icon}
       <span className="flex-1">{label}</span>
-      {count > 0 ? (
-        <NeedsYou count={count} />
-      ) : (
-        <span className="hidden items-center gap-0.5 group-hover:flex">
-          <Kbd>g</Kbd>
-          <Kbd>{keyHint}</Kbd>
-        </span>
-      )}
+      <NavEnd count={count} keyHint={keyHint} />
     </Link>
   );
 }

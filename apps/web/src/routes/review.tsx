@@ -7,7 +7,7 @@ import { Chip, EmptyState, Kbd, Lamp, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { cx, timeAgo } from "../lib/format";
 import { useListKeys } from "../lib/keys";
-import { useReviews, useWorkspaces } from "../lib/queries";
+import { useReviews } from "../lib/queries";
 import { REVIEW_STATUS } from "../lib/status";
 import { AddPrDialog } from "./add-pr-dialog";
 
@@ -25,7 +25,12 @@ function sortReviews(list: ReviewPr[]): ReviewPr[] {
 }
 
 export function ReviewLayout() {
-  const reviews = useReviews();
+  const { workspaceId } = useParams({ from: "/w/$workspaceId/review" });
+  const allReviews = useReviews();
+  const reviews = useMemo(
+    () => allReviews.filter((r) => r.workspaceId === workspaceId),
+    [allReviews, workspaceId],
+  );
   const { prId } = useParams({ strict: false });
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
@@ -39,8 +44,8 @@ export function ReviewLayout() {
   );
   const ids = useMemo(() => [...open, ...closed].map((r) => r.id), [open, closed]);
   const select = useCallback(
-    (id: string) => void navigate({ to: "/review/$prId", params: { prId: id } }),
-    [navigate],
+    (id: string) => void navigate({ to: "/w/$workspaceId/review/$prId", params: { workspaceId, prId: id } }),
+    [navigate, workspaceId],
   );
   const add = useCallback(() => setAdding(true), []);
   useListKeys(ids, prId, select, add);
@@ -74,20 +79,18 @@ export function ReviewLayout() {
       <section className="flex min-w-0 flex-1 flex-col">
         <Outlet />
       </section>
-      <AddPrDialog open={adding} onOpenChange={setAdding} />
+      <AddPrDialog workspaceId={workspaceId} open={adding} onOpenChange={setAdding} />
     </div>
   );
 }
 
 function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
-  const workspaces = useWorkspaces();
-  const ws = workspaces.find((w) => w.id === pr.workspaceId);
   const round = pr.latestRound;
   const status = round ? REVIEW_STATUS[round.status] : null;
   return (
     <Link
-      to="/review/$prId"
-      params={{ prId: pr.id }}
+      to="/w/$workspaceId/review/$prId"
+      params={{ workspaceId: pr.workspaceId, prId: pr.id }}
       className={cx(
         "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
         selected && "bg-raised",
@@ -96,7 +99,6 @@ function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
       {pr.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
       <div className="flex items-center gap-2 text-xs">
         <span className="font-mono text-muted">#{pr.number}</span>
-        {ws && <span className="truncate text-2xs text-faint">{ws.ghRepo}</span>}
         <span className="ml-auto flex items-center gap-1.5">
           <Chip
             title={

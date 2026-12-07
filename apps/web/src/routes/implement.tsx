@@ -18,7 +18,9 @@ function sortItems(items: Item[]): Item[] {
 }
 
 export function ImplementLayout() {
-  const items = useItems();
+  const { workspaceId } = useParams({ from: "/w/$workspaceId/implement" });
+  const allItems = useItems();
+  const items = useMemo(() => allItems.filter((i) => i.workspaceId === workspaceId), [allItems, workspaceId]);
   const { itemId } = useParams({ strict: false });
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -32,8 +34,9 @@ export function ImplementLayout() {
   }, [items]);
   const ids = useMemo(() => [...active, ...done].map((i) => i.id), [active, done]);
   const select = useCallback(
-    (id: string) => void navigate({ to: "/implement/$itemId", params: { itemId: id } }),
-    [navigate],
+    (id: string) =>
+      void navigate({ to: "/w/$workspaceId/implement/$itemId", params: { workspaceId, itemId: id } }),
+    [navigate, workspaceId],
   );
   const create = useCallback(() => setCreating(true), []);
   useListKeys(ids, itemId, select, create);
@@ -68,7 +71,7 @@ export function ImplementLayout() {
       <section className="flex min-w-0 flex-1 flex-col">
         <Outlet />
       </section>
-      <NewItemDialog open={creating} onOpenChange={setCreating} />
+      <NewItemDialog workspaceId={workspaceId} open={creating} onOpenChange={setCreating} />
     </div>
   );
 }
@@ -77,8 +80,8 @@ function ItemRow({ item, selected }: { item: Item; selected: boolean }) {
   const status = ITEM_STATUS[item.status];
   return (
     <Link
-      to="/implement/$itemId"
-      params={{ itemId: item.id }}
+      to="/w/$workspaceId/implement/$itemId"
+      params={{ workspaceId: item.workspaceId, itemId: item.id }}
       className={cx(
         "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
         selected && "bg-raised",

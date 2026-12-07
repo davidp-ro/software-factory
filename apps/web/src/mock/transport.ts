@@ -1,5 +1,6 @@
 import type {
   Bootstrap,
+  Chat,
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
@@ -24,6 +25,7 @@ const db = {
   workspaces: structuredClone(fx.workspaces),
   items: structuredClone(fx.items),
   reviews: structuredClone(fx.reviews),
+  chats: [] as Chat[],
   rounds: structuredClone(fx.rounds),
   findings: structuredClone(fx.findings),
   interactions: structuredClone(fx.interactions),
@@ -66,6 +68,30 @@ function findReview(id: string): ReviewPr {
   const pr = db.reviews.find((r) => r.id === id);
   if (!pr) throw new ApiError("Pull request not found", 404);
   return pr;
+}
+
+function findChat(id: string): Chat {
+  const chat = db.chats.find((c) => c.id === id);
+  if (!chat) throw new ApiError("Chat not found", 404);
+  return chat;
+}
+
+function patchChat(id: string, patch: Partial<Chat>) {
+  const chat = findChat(id);
+  Object.assign(chat, patch, { updatedAt: now() });
+  emit(chat.archivedAt ? { type: "chat_removed", id } : { type: "chat", chat });
+  return chat;
+}
+
+async function chatTurn(chat: Chat, text: string) {
+  push(chat.thread, "sess_chat", "user_text", { text, source: "user" });
+  patchChat(chat.id, { agentRunning: true, activity: "Thinking" });
+  await sleep(900);
+  push(chat.thread, "sess_chat", "assistant_text", {
+    text: `This is the mock chat. In the real factory I'd read the repo and Linear to answer: "${text}"`,
+    parent: null,
+  });
+  patchChat(chat.id, { agentRunning: false, activity: null });
 }
 
 function patchItem(id: string, patch: Partial<Item>) {
@@ -370,6 +396,7 @@ const routes: [Method, RegExp, Handler][] = [
       workspaces: db.workspaces,
       items: db.items,
       reviews: db.reviews,
+      chats: db.chats,
       interactions: db.interactions,
       health: db.health,
       settings: db.settings,
@@ -570,6 +597,46 @@ const routes: [Method, RegExp, Handler][] = [
   ["POST", /^\/api\/interactions\/([^/]+)\/respond$/, ([id], body) => respond(id!, body)],
   [
     "POST",
+    /^\/api\/chats$/,
+    (_p, body: { workspaceId: string; text: string }) => {
+      const id = uid("chat");
+      const chat: Chat = {
+        id,
+        workspaceId: body.workspaceId,
+        thread: `chat:${id}`,
+        title: body.text.slice(0, 60),
+        model: db.settings.defaults.chat.model,
+        effort: db.settings.defaults.chat.effort,
+        agentRunning: false,
+        activity: null,
+        needsYou: 0,
+        createdAt: now(),
+        updatedAt: now(),
+        archivedAt: null,
+      };
+      db.chats.push(chat);
+      emit({ type: "chat", chat });
+      void chatTurn(chat, body.text);
+      return chat;
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/chats\/([^/]+)\/messages$/,
+    ([id], body: { text: string }) => {
+      void chatTurn(findChat(id!), body.text);
+      return { ok: true };
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/chats\/([^/]+)\/stop$/,
+    ([id]) => patchChat(id!, { agentRunning: false, activity: null }),
+  ],
+  ["PATCH", /^\/api\/chats\/([^/]+)$/, ([id], body: Partial<Chat>) => patchChat(id!, body)],
+  ["DELETE", /^\/api\/chats\/([^/]+)$/, ([id]) => patchChat(id!, { archivedAt: now() })],
+  [
+    "POST",
     /^\/api\/reviews$/,
     (_p, body: { workspaceId: string; pr: string }) => {
       const number = Number(body.pr.match(/(\d+)\/?$/)?.[1]);
@@ -593,6 +660,7 @@ const routes: [Method, RegExp, Handler][] = [
         headRef: "rchen/expired-invites",
         baseRef: ws?.defaultBase ?? "main",
         state: "OPEN",
+        reviewDecision: "REVIEW_REQUIRED",
         updatedAtGh: now(),
         latestRound: null,
         agentRunning: false,

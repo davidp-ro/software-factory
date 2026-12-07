@@ -222,4 +222,18 @@ export const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  /* sql */ `
+  CREATE TABLE chats (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    session_id TEXT,
+    model TEXT,
+    effort TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  );
+  CREATE INDEX chats_workspace ON chats(workspace_id, updated_at);
+  `,
 ];

@@ -1,4 +1,5 @@
 import type {
+  Chat,
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
@@ -14,6 +15,7 @@ import type {
   Mode,
   PrepContext,
   PrSummary,
+  ReviewDecision,
   ReviewDraft,
   ReviewPr,
   ReviewRound,
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
     implement: { model: "default", effort: "high" },
     refinement: { model: "default", effort: "medium" },
     review: { model: "default", effort: "high" },
+    chat: { model: "default", effort: "medium" },
   },
   pluginDenylist: ["superpowers@claude-plugins-official"],
   maxConcurrentTurns: 3,
@@ -188,6 +191,7 @@ export type ItemRow = {
 
 export const itemThread = (id: string): ThreadId => `item:${id}`;
 export const reviewThread = (prId: string): ThreadId => `review:${prId}`;
+export const chatThread = (chatId: string): ThreadId => `chat:${chatId}`;
 
 export function getItemRow(id: string): ItemRow {
   const row = db.prepare("SELECT * FROM items WHERE id = ?").get(id) as ItemRow | undefined;
@@ -482,6 +486,7 @@ export function mapReviewPr(r: PrRow, agentRunning: boolean): ReviewPr {
     headRef: r.head_ref,
     baseRef: r.base_ref,
     state: r.state,
+    reviewDecision: (r.review_decision as ReviewDecision | null) ?? null,
     updatedAtGh: r.updated_at_gh,
     latestRound: latestRound(r.id),
     agentRunning,
@@ -514,9 +519,76 @@ export function publishReview(prId: string) {
   else bus.publish({ type: "review", review: mapReviewPr(row, isThreadRunning(reviewThread(prId))) });
 }
 
+// ---------- chats ----------
+
+export type ChatRow = {
+  id: string;
+  workspace_id: string;
+  title: string;
+  session_id: string | null;
+  model: string | null;
+  effort: Effort | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+};
+
+export function getChatRow(id: string): ChatRow {
+  const row = db.prepare("SELECT * FROM chats WHERE id = ?").get(id) as ChatRow | undefined;
+  if (!row) throw new NotFound(`Chat ${id} not found`);
+  return row;
+}
+
+export function mapChat(r: ChatRow): Chat {
+  const thread = chatThread(r.id);
+  return {
+    id: r.id,
+    workspaceId: r.workspace_id,
+    thread,
+    title: r.title,
+    model: r.model,
+    effort: r.effort,
+    agentRunning: isThreadRunning(thread),
+    activity: activity.get(thread) ?? null,
+    needsYou: pendingCount(thread),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    archivedAt: r.archived_at,
+  };
+}
+
+export function getChat(id: string): Chat {
+  return mapChat(getChatRow(id));
+}
+
+export function listChats(): Chat[] {
+  return (
+    db.prepare("SELECT * FROM chats WHERE archived_at IS NULL ORDER BY updated_at DESC").all() as ChatRow[]
+  ).map(mapChat);
+}
+
+/** Also bumps updated_at, so an empty patch marks the chat as recently used. */
+export function updateChat(id: string, patch: Partial<Omit<ChatRow, "id" | "updated_at">>) {
+  const sets = [...Object.keys(patch).map((k) => `${k} = @${k}`), "updated_at = @updated_at"].join(", ");
+  db.prepare(`UPDATE chats SET ${sets} WHERE id = @id`).run({
+    ...patch,
+    updated_at: now(),
+    id,
+  });
+  publishChat(id);
+}
+
+export function publishChat(id: string) {
+  const row = db.prepare("SELECT * FROM chats WHERE id = ?").get(id) as ChatRow | undefined;
+  if (!row) return;
+  if (row.archived_at) bus.publish({ type: "chat_removed", id });
+  else bus.publish({ type: "chat", chat: mapChat(row) });
+}
+
 export function publishThreadOwner(thread: ThreadId) {
   const [kind, id] = thread.split(":") as [string, string];
   if (kind === "item") publishItem(id);
+  else if (kind === "chat") publishChat(id);
   else publishReview(id);
 }
 

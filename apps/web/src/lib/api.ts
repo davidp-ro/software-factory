@@ -1,7 +1,9 @@
 import type {
   AddReviewBody,
   Bootstrap,
+  Chat,
   ChatEvent,
+  CreateChatBody,
   CreateItemBody,
   CreateWorkspaceBody,
   InteractionResponse,
@@ -11,6 +13,7 @@ import type {
   Settings,
   SwitchModeBody,
   ThreadId,
+  UpdateChatBody,
   UpdateItemBody,
   UpdateWorkspaceBody,
   Workspace,
@@ -67,6 +70,12 @@ export const api = {
   newRound: (id: string, fresh: boolean) => post(`/api/reviews/${enc(id)}/new-round`, { fresh }),
   stopReview: (id: string) => post(`/api/reviews/${enc(id)}/stop`),
   dismissReview: (id: string) => del(`/api/reviews/${enc(id)}`),
+
+  createChat: (body: CreateChatBody) => post<Chat>("/api/chats", body),
+  updateChat: (id: string, body: UpdateChatBody) => patch<Chat>(`/api/chats/${enc(id)}`, body),
+  sendChatMessage: (id: string, text: string) => post(`/api/chats/${enc(id)}/messages`, { text }),
+  stopChat: (id: string) => post(`/api/chats/${enc(id)}/stop`),
+  archiveChat: (id: string) => del(`/api/chats/${enc(id)}`),
 
   updateSettings: (body: SettingsPatch) => patch<Settings>("/api/settings", body),
   refreshHealth: () => post("/api/health/refresh"),

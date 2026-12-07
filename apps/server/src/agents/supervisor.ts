@@ -26,7 +26,7 @@ import { errorMessage, log, now } from "../util";
 import { InputQueue } from "./input-queue";
 import { mapMessage, summarizeTool } from "./mapper";
 
-export type Role = "build" | "refinement" | "review" | "prep" | "linear_sync";
+export type Role = "build" | "refinement" | "review" | "prep" | "chat" | "linear_sync";
 export type RunState =
   | "idle"
   | "running"

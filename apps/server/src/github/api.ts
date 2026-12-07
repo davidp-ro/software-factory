@@ -1,3 +1,4 @@
+import type { ReviewDecision } from "@sf/shared";
 import { gh, ghGraphql, ghJson, git } from "../exec";
 
 export interface RepoRef {
@@ -50,19 +51,50 @@ export interface InboxPr {
   headRefOid: string;
   baseRefName: string;
   state: "OPEN" | "MERGED" | "CLOSED";
+  reviewDecision: ReviewDecision | null;
 }
 
-const PR_FIELDS = `id number title url isDraft updatedAt state author { login } headRefName headRefOid baseRefName`;
+const PR_FIELDS = `id number title url isDraft updatedAt state reviewDecision author { login } headRefName headRefOid baseRefName`;
+
+/** Search strings for PRs awaiting David's review. His own PRs never count, even via a team request. */
+export function inboxQueries(repo: RepoRef, teamSlug: string | null) {
+  const base = `repo:${repo.owner}/${repo.name} is:pr is:open draft:false -author:@me`;
+  return {
+    qUser: `${base} user-review-requested:@me`,
+    ...(teamSlug ? { qTeam: `${base} team-review-requested:${repo.owner}/${teamSlug}` } : {}),
+  };
+}
+
+export const sameLogin = (a: string | null | undefined, b: string | null | undefined) =>
+  !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** Inbox results in priority order (personal requests first), deduplicated, without David's own PRs. */
+export function inboxEntries(
+  inbox: { user: InboxPr[]; team: InboxPr[] },
+  viewer: string | null,
+): [InboxPr, "user" | "team"][] {
+  const seen = new Set<number>();
+  const out: [InboxPr, "user" | "team"][] = [];
+  for (const [list, source] of [
+    [inbox.user, "user"],
+    [inbox.team, "team"],
+  ] as const) {
+    for (const pr of list) {
+      if (seen.has(pr.number) || sameLogin(pr.author?.login, viewer)) continue;
+      seen.add(pr.number);
+      out.push([pr, source]);
+    }
+  }
+  return out;
+}
 
 export async function reviewInbox(repo: RepoRef, teamSlug: string | null) {
-  const base = `repo:${repo.owner}/${repo.name} is:pr is:open draft:false`;
-  const withTeam = !!teamSlug;
+  const vars = inboxQueries(repo, teamSlug);
+  const withTeam = "qTeam" in vars;
   const query = `query($qUser: String!${withTeam ? ", $qTeam: String!" : ""}) {
     user: search(query: $qUser, type: ISSUE, first: 50) { nodes { ... on PullRequest { ${PR_FIELDS} } } }
     ${withTeam ? `team: search(query: $qTeam, type: ISSUE, first: 50) { nodes { ... on PullRequest { ${PR_FIELDS} } } }` : ""}
   }`;
-  const vars: Record<string, string> = { qUser: `${base} user-review-requested:@me` };
-  if (withTeam) vars.qTeam = `${base} team-review-requested:${repo.owner}/${teamSlug}`;
   const data = await ghGraphql<{ user: { nodes: InboxPr[] }; team?: { nodes: InboxPr[] } }>(query, vars);
   return {
     user: data.user.nodes.filter((n) => n?.id),
@@ -79,6 +111,19 @@ export async function getPr(repo: RepoRef, number: number): Promise<InboxPr> {
   );
   if (!data.repository.pullRequest) throw new Error(`PR #${number} not found in ${repo.owner}/${repo.name}`);
   return data.repository.pullRequest;
+}
+
+/** Current state of PRs by GraphQL node id, in one request per 100. Unknown ids are left out. */
+export async function prsByNodeId(ids: string[]): Promise<InboxPr[]> {
+  const out: InboxPr[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const data = await ghGraphql<{ nodes: (InboxPr | null)[] }>(
+      `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`,
+      { ids: ids.slice(i, i + 100) },
+    );
+    out.push(...data.nodes.filter((n): n is InboxPr => !!n?.id));
+  }
+  return out;
 }
 
 export async function prDetails(repo: RepoRef, number: number) {

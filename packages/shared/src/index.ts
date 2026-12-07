@@ -24,8 +24,8 @@ export type ItemStatus =
   | "done_merged"
   | "closed_unmerged";
 
-/** A thread is one chat transcript: `item:<itemId>` or `review:<prId>`. */
-export type ThreadId = `item:${string}` | `review:${string}`;
+/** A thread is one chat transcript: `item:<itemId>`, `review:<prId>` or `chat:<chatId>`. */
+export type ThreadId = `item:${string}` | `review:${string}` | `chat:${string}`;
 
 export interface Workspace {
   id: string;
@@ -193,12 +193,42 @@ export interface ReviewPr {
   headRef: string | null;
   baseRef: string | null;
   state: "OPEN" | "MERGED" | "CLOSED";
+  /** GitHub's overall review decision for the PR. */
+  reviewDecision: ReviewDecision | null;
   updatedAtGh: string | null;
   latestRound: ReviewRound | null;
   /** True while a review agent is running a turn for this PR. */
   agentRunning: boolean;
   needsYou: number;
   createdAt: string;
+}
+
+export type ReviewDecision = "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED";
+
+/** A free-form conversation about one workspace. */
+export interface Chat {
+  id: string;
+  workspaceId: string;
+  thread: ThreadId;
+  title: string;
+  model: string | null;
+  effort: Effort | null;
+  agentRunning: boolean;
+  activity: string | null;
+  needsYou: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+/** What a chat's start_implementation / start_reviews tool did for one requested piece of work. */
+export interface StartResult {
+  ref: string;
+  kind: "item" | "review";
+  status: "started" | "exists" | "failed";
+  id?: string;
+  label: string;
+  message?: string;
 }
 
 export interface ReviewDetail {
@@ -393,6 +423,7 @@ export interface Settings {
     implement: RoleDefaults;
     refinement: RoleDefaults;
     review: RoleDefaults;
+    chat: RoleDefaults;
   };
   pluginDenylist: string[];
   maxConcurrentTurns: number;
@@ -410,6 +441,7 @@ export interface Bootstrap {
   workspaces: Workspace[];
   items: Item[];
   reviews: ReviewPr[];
+  chats: Chat[];
   interactions: Interaction[];
   health: Health;
   settings: Settings;
@@ -434,6 +466,8 @@ export type StreamMessage =
   | { type: "item_removed"; id: string }
   | { type: "review"; review: ReviewPr }
   | { type: "review_removed"; id: string }
+  | { type: "chat"; chat: Chat }
+  | { type: "chat_removed"; id: string }
   | { type: "interaction"; interaction: Interaction }
   | { type: "workspace"; workspace: Workspace }
   | { type: "workspace_removed"; id: string }
@@ -465,6 +499,8 @@ export const SwitchModeBody = z.object({ mode: z.enum(MODES), when: z.enum(["now
 export const SendMessageBody = z.object({ text: z.string().min(1) });
 export const AddReviewBody = z.object({ workspaceId: z.string(), pr: z.string().min(1) });
 export const NewRoundBody = z.object({ fresh: z.boolean() });
+export const CreateChatBody = z.object({ workspaceId: z.string(), text: z.string().min(1) });
+export const UpdateChatBody = UpdateItemBody;
 export const UpdateSettingsBody = z.record(z.string(), z.unknown());
 
 export type CreateWorkspaceBody = z.infer<typeof CreateWorkspaceBody>;
@@ -473,6 +509,8 @@ export type CreateItemBody = z.infer<typeof CreateItemBody>;
 export type UpdateItemBody = z.infer<typeof UpdateItemBody>;
 export type SwitchModeBody = z.infer<typeof SwitchModeBody>;
 export type AddReviewBody = z.infer<typeof AddReviewBody>;
+export type CreateChatBody = z.infer<typeof CreateChatBody>;
+export type UpdateChatBody = z.infer<typeof UpdateChatBody>;
 
 /** Mutating requests must send this header; it forces a CORS preflight that the server never approves. */
 export const CSRF_HEADER = "x-software-factory";
@@ -500,6 +538,11 @@ export const API_ROUTES = {
   newRound: "POST /api/reviews/:id/new-round",
   reviewStop: "POST /api/reviews/:id/stop",
   dismissReview: "DELETE /api/reviews/:id",
+  createChat: "POST /api/chats",
+  updateChat: "PATCH /api/chats/:id",
+  chatMessage: "POST /api/chats/:id/messages",
+  chatStop: "POST /api/chats/:id/stop",
+  archiveChat: "DELETE /api/chats/:id",
   updateSettings: "PATCH /api/settings",
   refreshHealth: "POST /api/health/refresh",
   pollNow: "POST /api/poll",

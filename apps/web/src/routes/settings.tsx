@@ -20,6 +20,7 @@ const ROLES: { key: keyof Settings["defaults"]; label: string; hint: string }[] 
   { key: "implement", label: "Implement", hint: "Builds the change and opens the PR" },
   { key: "refinement", label: "Refinement", hint: "Handles CI and review feedback" },
   { key: "review", label: "Review", hint: "Reviews other people's PRs" },
+  { key: "chat", label: "Chat", hint: "Answers questions and starts work" },
 ];
 
 export function SettingsPage() {

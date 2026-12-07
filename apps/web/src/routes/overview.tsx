@@ -8,21 +8,33 @@ import { Button } from "../components/ui/button";
 import { UsageBar } from "../components/usage";
 import { api } from "../lib/api";
 import { cx, formatDateTime, timeAgo, timeUntil } from "../lib/format";
-import { useAction, useHealth, useItems, useReviews } from "../lib/queries";
+import { useAction, useHealth, useItems, useReviews, useWorkspaces } from "../lib/queries";
 import { ITEM_STATUS, itemTitle, MODE_LABEL, REVIEW_STATUS, type Tone } from "../lib/status";
 
 const FINISHED: Item["status"][] = ["done_merged", "closed_unmerged"];
 
+/** Reviews David has started that are still going: open and not yet approved by anyone. */
+function inProgress(r: ReviewPr) {
+  return r.latestRound !== null && r.state === "OPEN" && r.reviewDecision !== "APPROVED";
+}
+
 export function OverviewPage() {
   const items = useItems();
   const reviews = useReviews();
+  const workspaces = useWorkspaces();
   const poll = useAction(() => api.pollNow(), "Checking GitHub and Linear now");
+  // Rows name their workspace only when there is more than one
+  const wsName = (id: string) =>
+    workspaces.length > 1 ? workspaces.find((w) => w.id === id)?.name : undefined;
   const active = items.filter((i) => !i.archivedAt && !FINISHED.includes(i.status));
-  const openReviews = reviews
-    .filter(
-      (r) => r.state === "OPEN" && (r.latestRound?.status !== "posted" || r.needsYou > 0 || r.agentRunning),
-    )
-    .sort((a, b) => b.needsYou - a.needsYou || Number(b.agentRunning) - Number(a.agentRunning));
+  const started = reviews
+    .filter(inProgress)
+    .sort(
+      (a, b) =>
+        b.needsYou - a.needsYou ||
+        Number(b.agentRunning) - Number(a.agentRunning) ||
+        (b.updatedAtGh ?? b.createdAt).localeCompare(a.updatedAtGh ?? a.createdAt),
+    );
 
   return (
     <>
@@ -35,13 +47,18 @@ export function OverviewPage() {
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="flex min-w-0 flex-col gap-6">
             {MODES.map((mode) => (
-              <ModeLane key={mode} mode={mode} items={active.filter((i) => i.mode === mode)} />
+              <ModeLane
+                key={mode}
+                mode={mode}
+                items={active.filter((i) => i.mode === mode)}
+                wsName={wsName}
+              />
             ))}
-            <Section title="Pull requests to review" count={openReviews.length}>
-              {openReviews.length === 0 ? (
-                <Empty>No open review requests.</Empty>
+            <Section title="Reviews in progress" count={started.length}>
+              {started.length === 0 ? (
+                <Empty>No reviews in progress. Start one from a workspace's Review list.</Empty>
               ) : (
-                openReviews.map((r) => <ReviewLine key={r.id} pr={r} />)
+                started.map((r) => <ReviewLine key={r.id} pr={r} workspace={wsName(r.workspaceId)} />)
               )}
             </Section>
           </div>
@@ -74,7 +91,15 @@ const LANE_EMPTY: Record<Mode, string> = {
   refinement: "No PRs being refined.",
 };
 
-function ModeLane({ mode, items }: { mode: Mode; items: Item[] }) {
+function ModeLane({
+  mode,
+  items,
+  wsName,
+}: {
+  mode: Mode;
+  items: Item[];
+  wsName: (id: string) => string | undefined;
+}) {
   const sorted = items
     .slice()
     .sort((a, b) => b.needsYou - a.needsYou || b.updatedAt.localeCompare(a.updatedAt));
@@ -83,7 +108,7 @@ function ModeLane({ mode, items }: { mode: Mode; items: Item[] }) {
       {sorted.length === 0 ? (
         <Empty>{LANE_EMPTY[mode]}</Empty>
       ) : (
-        sorted.map((i) => <ItemLine key={i.id} item={i} />)
+        sorted.map((i) => <ItemLine key={i.id} item={i} workspace={wsName(i.workspaceId)} />)
       )}
     </Section>
   );
@@ -93,13 +118,17 @@ function Rail({ on }: { on: boolean }) {
   return on ? <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" /> : null;
 }
 
-function ItemLine({ item }: { item: Item }) {
+function WorkspaceTag({ name }: { name: string | undefined }) {
+  return name ? <span className="max-w-28 shrink-0 truncate text-faint">{name}</span> : null;
+}
+
+function ItemLine({ item, workspace }: { item: Item; workspace?: string }) {
   const status = ITEM_STATUS[item.status];
   const detail = status.tone === "run" ? item.activity : item.statusReason;
   return (
     <Link
-      to="/implement/$itemId"
-      params={{ itemId: item.id }}
+      to="/w/$workspaceId/implement/$itemId"
+      params={{ workspaceId: item.workspaceId, itemId: item.id }}
       className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
     >
       <Rail on={item.needsYou > 0} />
@@ -113,6 +142,7 @@ function ItemLine({ item }: { item: Item }) {
         </span>
       </span>
       <span className="flex items-center gap-2 text-2xs text-faint">
+        <WorkspaceTag name={workspace} />
         {item.pr && <span className="font-mono">#{item.pr.number}</span>}
         <span className="w-16 text-right whitespace-nowrap">{timeAgo(item.updatedAt)}</span>
         <span className="flex w-5 justify-end">
@@ -133,14 +163,14 @@ function toneText(tone: Tone): string {
         : "text-muted";
 }
 
-function ReviewLine({ pr }: { pr: ReviewPr }) {
+function ReviewLine({ pr, workspace }: { pr: ReviewPr; workspace?: string }) {
   const round = pr.latestRound;
   const status = round ? REVIEW_STATUS[round.status] : null;
   const tone: Tone = pr.agentRunning ? "run" : (status?.tone ?? "idle");
   return (
     <Link
-      to="/review/$prId"
-      params={{ prId: pr.id }}
+      to="/w/$workspaceId/review/$prId"
+      params={{ workspaceId: pr.workspaceId, prId: pr.id }}
       className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
     >
       <Rail on={pr.needsYou > 0} />
@@ -156,7 +186,8 @@ function ReviewLine({ pr }: { pr: ReviewPr }) {
         </span>
       </span>
       <span className="flex items-center gap-2 text-2xs text-faint">
-        <span>{pr.source === "user" ? "you" : pr.source === "team" ? "team" : "added"}</span>
+        <WorkspaceTag name={workspace} />
+        {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
         <span className="flex w-5 justify-end">
           <NeedsYou count={pr.needsYou} />
         </span>

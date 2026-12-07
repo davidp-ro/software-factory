@@ -7,14 +7,14 @@ import { toast } from "sonner";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
 import { Markdown } from "../components/markdown";
+import { ModelEffort } from "../components/model-effort";
 import { Chip, EmptyState, ExtLink, Lamp, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Disclosure } from "../components/ui/disclosure";
-import { Select } from "../components/ui/select";
 import { api } from "../lib/api";
 import { cx, formatCost, timeAgo, timeUntil } from "../lib/format";
-import { toastError, useAction, useHealth, useItem, useModels, useSettings } from "../lib/queries";
+import { toastError, useAction, useHealth, useItem, useSettings } from "../lib/queries";
 import {
   checksLabel,
   checksTone,
@@ -26,7 +26,7 @@ import {
 } from "../lib/status";
 
 export function ItemPage() {
-  const { itemId } = useParams({ from: "/implement/$itemId" });
+  const { itemId } = useParams({ from: "/w/$workspaceId/implement/$itemId" });
   const item = useItem(itemId);
   if (!item) {
     return <EmptyState title="Item not found">It may have been archived or removed.</EmptyState>;
@@ -99,7 +99,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <ModeSwitcher item={item} running={running} />
-        <ModelEffort item={item} />
+        <ItemModelEffort item={item} />
         <div className="flex min-w-0 flex-1 items-center justify-end gap-4 text-2xs text-muted">
           {item.pr && <PrBadge pr={item.pr} />}
           {item.worktreePath && <WorktreePath path={item.worktreePath} branch={item.branch} />}
@@ -179,54 +179,16 @@ function ModeSwitcher({ item, running }: { item: Item; running: boolean }) {
   );
 }
 
-function ModelEffort({ item }: { item: Item }) {
-  const models = useModels();
-  const settings = useSettings();
-  const defaults = settings.defaults[item.mode];
-  const model = item.model ?? defaults.model;
-  const effort = item.effort ?? defaults.effort;
-  const option = models.find((m) => m.value === model);
+function ItemModelEffort({ item }: { item: Item }) {
+  const defaults = useSettings().defaults[item.mode];
   const update = useAction((body: { model?: string; effort?: Effort }) => api.updateItem(item.id, body));
-
-  const setModel = (value: string) => {
-    const next = models.find((m) => m.value === value);
-    const efforts = next?.efforts ?? [];
-    const body: { model: string; effort?: Effort } = { model: value };
-    if (efforts.length > 0 && !efforts.includes(effort)) {
-      body.effort = efforts.includes("high") ? "high" : efforts[efforts.length - 1];
-    }
-    void update.run(body);
-  };
-
   return (
-    <div className="flex items-center gap-1.5">
-      <Select
-        size="xs"
-        ariaLabel="Model"
-        value={model}
-        onChange={setModel}
-        options={models.map((m) => ({
-          value: m.value,
-          label: m.label,
-          hint: m.value === defaults.model ? "default" : undefined,
-        }))}
-        className="w-36"
-      />
-      {option && option.efforts.length > 0 && (
-        <Select
-          size="xs"
-          ariaLabel="Effort"
-          value={effort}
-          onChange={(v) => void update.run({ effort: v as Effort })}
-          options={option.efforts.map((e) => ({
-            value: e,
-            label: e,
-            hint: e === defaults.effort ? "default" : undefined,
-          }))}
-          className="w-24"
-        />
-      )}
-    </div>
+    <ModelEffort
+      model={item.model ?? defaults.model}
+      effort={item.effort ?? defaults.effort}
+      defaults={defaults}
+      onChange={(body) => void update.run(body)}
+    />
   );
 }
 
@@ -382,7 +344,7 @@ function ArchiveDialog({
   const submit = async () => {
     if (!(await archive.run())) return;
     onOpenChange(false);
-    void navigate({ to: "/implement" });
+    void navigate({ to: "/w/$workspaceId/implement", params: { workspaceId: item.workspaceId } });
   };
   return (
     <Dialog

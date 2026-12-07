@@ -3,6 +3,7 @@ import type { CreateItemBody, Effort, InteractionResponse, Mode, PrepContext, Wo
 import { z } from "zod";
 import { registerInteractionHandler, resolvePlan } from "../agents/interactions";
 import { isRateLimited, onLimitCleared } from "../agents/limits";
+import { LINEAR_READ_TOOLS } from "../agents/linear-tools";
 import {
   BUILD_CONTRACT,
   IMPLEMENT_SWITCH,
@@ -56,19 +57,6 @@ import {
   slugify,
   worktreeState,
 } from "./worktrees";
-
-export const LINEAR_READ_TOOLS = [
-  "get_issue",
-  "list_comments",
-  "get_project",
-  "get_milestone",
-  "list_milestones",
-  "list_documents",
-  "get_document",
-  "get_attachment",
-  "extract_images",
-  "get_issue_status",
-].map((t) => `${config.linearToolPrefix}${t}`);
 
 export function parseLinearKey(input: string): string | null {
   const m = input.trim().match(/([A-Za-z][A-Za-z0-9]{0,9}-\d+)/);

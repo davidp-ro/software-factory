@@ -1,4 +1,4 @@
-import type { Bootstrap, Interaction, Item, ReviewPr, ThreadId } from "@sf/shared";
+import type { Bootstrap, Chat, Interaction, Item, ReviewPr, ThreadId } from "@sf/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ export function useBoot<T>(select: (b: Bootstrap) => T): T {
 
 const selectItems = (b: Bootstrap) => b.items;
 const selectReviews = (b: Bootstrap) => b.reviews;
+const selectChats = (b: Bootstrap) => b.chats;
 const selectWorkspaces = (b: Bootstrap) => b.workspaces;
 const selectHealth = (b: Bootstrap) => b.health;
 const selectSettings = (b: Bootstrap) => b.settings;
@@ -26,6 +27,7 @@ const selectPlugins = (b: Bootstrap) => b.installedPlugins;
 
 export const useItems = () => useBoot(selectItems);
 export const useReviews = () => useBoot(selectReviews);
+export const useChats = () => useBoot(selectChats);
 export const useWorkspaces = () => useBoot(selectWorkspaces);
 export const useHealth = () => useBoot(selectHealth);
 export const useSettings = () => useBoot(selectSettings);
@@ -40,19 +42,49 @@ export function useReview(id: string): ReviewPr | undefined {
   return useBoot(useCallback((b: Bootstrap) => b.reviews.find((r) => r.id === id), [id]));
 }
 
+export function useChat(id: string): Chat | undefined {
+  return useBoot(useCallback((b: Bootstrap) => b.chats.find((c) => c.id === id), [id]));
+}
+
+export function useWorkspace(id: string | undefined) {
+  return useBoot(useCallback((b: Bootstrap) => b.workspaces.find((w) => w.id === id), [id]));
+}
+
 export function useInteraction(id: string): Interaction | undefined {
   return useBoot(useCallback((b: Bootstrap) => b.interactions.find((i) => i.id === id), [id]));
 }
 
-export function useNeedsYou() {
+export interface NeedsYouCounts {
+  items: number;
+  reviews: number;
+  chats: number;
+  total: number;
+}
+
+const zero = (): NeedsYouCounts => ({ items: 0, reviews: 0, chats: 0, total: 0 });
+
+/** Everything waiting on David, overall and per workspace. */
+export function useNeedsYou(): { total: number; byWorkspace: Record<string, NeedsYouCounts> } {
   return useBoot(
     useCallback((b: Bootstrap) => {
-      const items = b.items.filter((i) => !i.archivedAt).reduce((n, i) => n + i.needsYou, 0);
-      const reviews = b.reviews.reduce((n, r) => n + r.needsYou, 0);
-      return { items, reviews, total: items + reviews };
+      const byWorkspace: Record<string, NeedsYouCounts> = {};
+      const add = (ws: string, key: "items" | "reviews" | "chats", n: number) => {
+        if (!n) return;
+        const c = byWorkspace[ws] ?? zero();
+        c[key] += n;
+        c.total += n;
+        byWorkspace[ws] = c;
+      };
+      for (const i of b.items) if (!i.archivedAt) add(i.workspaceId, "items", i.needsYou);
+      for (const r of b.reviews) add(r.workspaceId, "reviews", r.needsYou);
+      for (const c of b.chats) add(c.workspaceId, "chats", c.needsYou);
+      const total = Object.values(byWorkspace).reduce((n, c) => n + c.total, 0);
+      return { total, byWorkspace };
     }, []),
   );
 }
+
+export const NO_NEEDS: NeedsYouCounts = zero();
 
 export function useReviewDetail(id: string) {
   return useQuery({ queryKey: keys.review(id), queryFn: () => api.reviewDetail(id) });

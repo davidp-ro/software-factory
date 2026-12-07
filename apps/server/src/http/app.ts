@@ -4,12 +4,14 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import {
   AddReviewBody,
   type Bootstrap,
+  CreateChatBody,
   CreateItemBody,
   CreateWorkspaceBody,
   InteractionResponse,
   NewRoundBody,
   SendMessageBody,
   SwitchModeBody,
+  UpdateChatBody,
   UpdateItemBody,
   UpdateSettingsBody,
   UpdateWorkspaceBody,
@@ -21,6 +23,7 @@ import { respond } from "../agents/interactions";
 import { getHealth, refreshSignIn, refreshUsage } from "../agents/limits";
 import { supervisor } from "../agents/supervisor";
 import { getInstalledPlugins, getModels, refreshModels, refreshPlugins } from "../catalog";
+import { archiveChat, createChat, sendChatMessage, stopChat, updateChatSettings } from "../chats/chats";
 import { config } from "../config";
 import { pollNow } from "../github/poller";
 import {
@@ -43,10 +46,12 @@ import {
 } from "../reviews/rounds";
 import {
   BadRequest,
+  getChat,
   getItem,
   getReview,
   getSettings,
   lastSeq,
+  listChats,
   listInteractionsForUi,
   listItems,
   listReviews,
@@ -78,6 +83,7 @@ export function bootstrap(): Bootstrap {
     workspaces: listWorkspaces(),
     items: listItems(),
     reviews: listReviews(),
+    chats: listChats(),
     interactions: listInteractionsForUi(),
     health: { ...getHealth(), agents: supervisor.stats() },
     settings: getSettings(),
@@ -179,6 +185,25 @@ export function createApp() {
   });
   api.delete("/reviews/:id", (c) => {
     dismissReview(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  // chats
+  api.post("/chats", async (c) => c.json(createChat(await body(c, CreateChatBody))));
+  api.patch("/chats/:id", async (c) => {
+    await updateChatSettings(c.req.param("id"), await body(c, UpdateChatBody));
+    return c.json(getChat(c.req.param("id")));
+  });
+  api.post("/chats/:id/messages", async (c) => {
+    sendChatMessage(c.req.param("id"), (await body(c, SendMessageBody)).text);
+    return c.json({ ok: true });
+  });
+  api.post("/chats/:id/stop", async (c) => {
+    await stopChat(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  api.delete("/chats/:id", (c) => {
+    archiveChat(c.req.param("id"));
     return c.json({ ok: true });
   });
 

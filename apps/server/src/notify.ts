@@ -46,5 +46,6 @@ export function notify(title: string, body: string, path = "/overview") {
 
 export function threadPath(thread: string) {
   const [kind, id] = thread.split(":");
-  return kind === "item" ? `/implement/${id}` : `/review/${id}`;
+  if (kind === "item") return `/implement/${id}`;
+  return kind === "chat" ? `/chat/${id}` : `/review/${id}`;
 }

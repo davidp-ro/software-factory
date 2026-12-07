@@ -21,6 +21,7 @@ import { MODE_LABEL } from "../../lib/status";
 import { InteractionCard } from "../interactions/interaction-card";
 import { Markdown } from "../markdown";
 import { Spinner } from "../ui/bits";
+import { parseStartResults, START_TOOLS, StartCard } from "./start-card";
 import { isSubagentTool, type TimelineNode, toolLabel, toolSummary } from "./timeline";
 
 interface Ctx {
@@ -46,13 +47,20 @@ export function TimelineView({
   );
 }
 
+/** Subagents and started work get their own block; other tool calls group together. */
+function isPlainTool(n: TimelineNode | undefined): boolean {
+  if (n?.type !== "tool") return false;
+  const name = n.call?.payload.name ?? "";
+  return !isSubagentTool(name) && !START_TOOLS.has(name);
+}
+
 /** Runs of plain tool calls render as one tight block so they read as a single step. */
 function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
   const groups: TimelineNode[][] = [];
   for (const n of nodes) {
-    const plainTool = n.type === "tool" && !isSubagentTool(n.call?.payload.name ?? "");
+    const plainTool = isPlainTool(n);
     const last = groups.at(-1);
-    const lastIsTools = last?.[0]?.type === "tool" && !isSubagentTool(last[0].call?.payload.name ?? "");
+    const lastIsTools = isPlainTool(last?.[0]);
     if (plainTool && last && lastIsTools) last.push(n);
     else groups.push([n]);
   }
@@ -70,7 +78,15 @@ function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
 }
 
 function NodeView({ node, ctx }: { node: TimelineNode; ctx: Ctx }) {
-  if (node.type === "tool") return <ToolRow node={node} ctx={ctx} />;
+  if (node.type === "tool") {
+    const name = node.call?.payload.name ?? "";
+    if (START_TOOLS.has(name) && !node.result?.payload.isError) {
+      const content = node.result?.payload.content;
+      const results = content === undefined ? [] : parseStartResults(content);
+      if (results) return <StartCard name={name} results={results} pending={!node.result && ctx.running} />;
+    }
+    return <ToolRow node={node} ctx={ctx} />;
+  }
   return <EventRow event={node.event} />;
 }
 

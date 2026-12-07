@@ -1,4 +1,4 @@
-import type { Bootstrap, ChatEvent, ReviewDetail, ReviewPr, StreamMessage, ThreadId } from "@sf/shared";
+import type { Bootstrap, Chat, ChatEvent, ReviewDetail, ReviewPr, StreamMessage, ThreadId } from "@sf/shared";
 import { QueryClient } from "@tanstack/react-query";
 import type { ThreadPage } from "./api";
 import { live } from "./live";
@@ -36,6 +36,10 @@ export function patchBootstrap(fn: (b: Bootstrap) => Bootstrap) {
 
 export function upsertItem(item: Bootstrap["items"][number]) {
   patchBootstrap((b) => ({ ...b, items: upsert(b.items, item) }));
+}
+
+export function upsertChat(chat: Chat) {
+  patchBootstrap((b) => ({ ...b, chats: upsert(b.chats, chat) }));
 }
 
 export function upsertReview(review: ReviewPr) {
@@ -96,6 +100,12 @@ export function applyStreamMessage(msg: StreamMessage) {
       patchBootstrap((b) => ({ ...b, reviews: remove(b.reviews, msg.id) }));
       queryClient.removeQueries({ queryKey: keys.review(msg.id) });
       break;
+    case "chat":
+      upsertChat(msg.chat);
+      break;
+    case "chat_removed":
+      patchBootstrap((b) => ({ ...b, chats: remove(b.chats, msg.id) }));
+      break;
     case "interaction":
       patchBootstrap((b) => ({ ...b, interactions: upsert(b.interactions, msg.interaction) }));
       break;
@@ -103,7 +113,11 @@ export function applyStreamMessage(msg: StreamMessage) {
       patchBootstrap((b) => ({ ...b, workspaces: upsert(b.workspaces, msg.workspace) }));
       break;
     case "workspace_removed":
-      patchBootstrap((b) => ({ ...b, workspaces: remove(b.workspaces, msg.id) }));
+      patchBootstrap((b) => ({
+        ...b,
+        workspaces: remove(b.workspaces, msg.id),
+        chats: b.chats.filter((c) => c.workspaceId !== msg.id),
+      }));
       break;
     case "health":
       patchBootstrap((b) => ({ ...b, health: msg.health }));

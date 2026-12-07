@@ -15,7 +15,7 @@ import { toastError, useAction, useReview, useReviewDetail, useWorkspaces } from
 import { REVIEW_STATUS, SEVERITY_TONE, VERDICT_LABEL, VERDICT_TONE } from "../lib/status";
 
 export function ReviewPage() {
-  const { prId } = useParams({ from: "/review/$prId" });
+  const { prId } = useParams({ from: "/w/$workspaceId/review/$prId" });
   const pr = useReview(prId);
   if (!pr) return <EmptyState title="Pull request not found">It may have been dismissed.</EmptyState>;
   return <ReviewView key={pr.id} pr={pr} />;
@@ -330,7 +330,7 @@ function DismissDialog({
         void dismiss.run().then((ok) => {
           if (!ok) return;
           onOpenChange(false);
-          void navigate({ to: "/review" });
+          void navigate({ to: "/w/$workspaceId/review", params: { workspaceId: pr.workspaceId } });
         })
       }
       footer={

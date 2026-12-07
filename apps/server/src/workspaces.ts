@@ -70,12 +70,18 @@ export function updateWorkspace(id: string, patch: UpdateWorkspaceBody): Workspa
   return getWorkspace(id);
 }
 
+const deleteHooks: ((workspaceId: string) => void)[] = [];
+export function onWorkspaceDelete(fn: (workspaceId: string) => void) {
+  deleteHooks.push(fn);
+}
+
 export function deleteWorkspace(id: string) {
   getWorkspace(id);
   const active = db
     .prepare("SELECT COUNT(*) AS n FROM items WHERE workspace_id = ? AND archived_at IS NULL")
     .get(id) as { n: number };
   if (active.n) throw new BadRequest(`Archive the workspace's ${active.n} active item(s) first.`);
+  for (const hook of deleteHooks) hook(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
   bus.publish({ type: "workspace_removed", id });
 }

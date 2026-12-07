@@ -414,6 +414,17 @@ export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean 
   return true;
 }
 
+/** Whether a tool call only reads inside the roots: a read tool on allowed paths, or a read-only command. */
+export function isReadOnlyUse(toolName: string, input: Record<string, unknown>, roots: ReviewRoots): boolean {
+  if (READ_TOOLS.has(toolName)) {
+    const paths = PATH_KEYS.map((k) => input[k]).filter(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    return paths.every((p) => allowedPath(p, roots));
+  }
+  return toolName === "Bash" && isReadOnlyCommand(String(input.command ?? ""), roots);
+}
+
 /**
  * Review sessions never change anything and only read the PR checkout: reads there and read-only commands are
  * allowed, web access asks David, everything else is denied.
@@ -425,18 +436,12 @@ export function reviewPolicy(
 ): PermissionResult | null {
   if (toolName === "AskUserQuestion" || toolName === "WebFetch" || toolName === "WebSearch") return null;
   if (toolName.startsWith("mcp__factory__")) return { behavior: "allow", updatedInput: input };
+  if (isReadOnlyUse(toolName, input, roots)) return { behavior: "allow", updatedInput: input };
   if (READ_TOOLS.has(toolName)) {
-    const paths = PATH_KEYS.map((k) => input[k]).filter(
-      (v): v is string => typeof v === "string" && v !== "",
-    );
-    if (paths.every((p) => allowedPath(p, roots))) return { behavior: "allow", updatedInput: input };
     return {
       behavior: "deny",
       message: "Review sessions may only read the PR checkout and the review context directory.",
     };
-  }
-  if (toolName === "Bash" && isReadOnlyCommand(String(input.command ?? ""), roots)) {
-    return { behavior: "allow", updatedInput: input };
   }
   return {
     behavior: "deny",
