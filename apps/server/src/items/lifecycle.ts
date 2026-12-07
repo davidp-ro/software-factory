@@ -30,6 +30,7 @@ import { git, runScript } from "../exec";
 import { createPr, findPrForBranch, getPr, markReady } from "../github/api";
 import { pollItemPrSoon } from "../github/poller";
 import { enqueueJob, registerJob } from "../jobs";
+import { parseLinearKey } from "../linear-key";
 import { notify, threadPath } from "../notify";
 import { ensureRefinementSession } from "../refinement/watcher";
 import {
@@ -58,11 +59,6 @@ import {
   slugify,
   worktreeState,
 } from "./worktrees";
-
-export function parseLinearKey(input: string): string | null {
-  const m = input.trim().match(/([A-Za-z][A-Za-z0-9]{0,9}-\d+)/);
-  return m ? m[1]!.toUpperCase() : null;
-}
 
 const itemIdFromThread = (thread: string) => (thread.startsWith("item:") ? thread.slice(5) : null);
 

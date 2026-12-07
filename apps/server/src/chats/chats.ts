@@ -3,7 +3,8 @@ import type { Chat, CreateChatBody, Effort, StartResult, Workspace } from "@sf/s
 import { z } from "zod";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { db } from "../db";
-import { createItem, parseLinearKey } from "../items/lifecycle";
+import { createItem } from "../items/lifecycle";
+import { parseLinearKey } from "../linear-key";
 import { notify, threadPath } from "../notify";
 import { addReview, startReview } from "../reviews/rounds";
 import {

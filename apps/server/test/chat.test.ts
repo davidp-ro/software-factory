@@ -29,7 +29,6 @@ vi.mock("../src/db", () => ({
 }));
 vi.mock("../src/items/lifecycle", () => ({
   createItem: h.createItem,
-  parseLinearKey: (s: string) => s.match(/([A-Z]+-\d+)/)?.[1] ?? null,
 }));
 vi.mock("../src/notify", () => ({ notify: vi.fn(), threadPath: vi.fn() }));
 vi.mock("../src/reviews/rounds", () => ({ addReview: h.addReview, startReview: h.startReview }));
@@ -40,6 +39,7 @@ const { startImplementation, startReviews } = await import("../src/chats/chats")
 const { chatPolicy } = await import("../src/chats/policy");
 const { inboxEntries, inboxQueries } = await import("../src/github/api");
 const { isSafeBranchName } = await import("../src/items/worktrees");
+const { parseLinearKey } = await import("../src/linear-key");
 
 beforeEach(() => {
   h.activeItems.clear();
@@ -156,6 +156,13 @@ describe("starting work from a chat", () => {
     expect(decide("work on XSK-123", impl, { linear: "SK-123" })).toBeUndefined();
     expect(decide("review", reviews, { prs: [] })).toBeUndefined();
     expect(decide("work on SK-123", impl, { linear: "SK-123", baseBranch: "release" })).toBeUndefined();
+  });
+
+  it("reads issue keys the same way the policy and createItem do", () => {
+    expect(parseLinearKey("https://linear.app/x/issue/SK-123/fix-2-things")).toBe("SK-123");
+    expect(parseLinearKey("_SK-999 SK-123")).toBe("SK-123");
+    expect(parseLinearKey("sk-7")).toBe("SK-7");
+    expect(parseLinearKey("nothing here")).toBeNull();
   });
 
   it("only accepts plain branch names as a base", () => {

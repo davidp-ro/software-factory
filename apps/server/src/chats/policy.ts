@@ -1,18 +1,15 @@
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { LINEAR_BROWSE_TOOLS } from "../agents/linear-tools";
+import { linearKeys, parseLinearKey } from "../linear-key";
 import { isReadOnlyUse } from "../reviews/policy";
 
 const LINEAR_BROWSE = new Set(LINEAR_BROWSE_TOOLS);
 
-const LINEAR_KEYS = /\b([A-Za-z][A-Za-z0-9]{0,9}-\d+)\b/g;
-
-const linearKeys = (text: string) => [...text.matchAll(LINEAR_KEYS)].map((m) => m[1]!.toUpperCase());
-
 /** Whether David's own messages name this Linear issue or PR, so text the agent read can't start work. */
 export function namedByDavid(kind: "issue" | "pr", ref: string, davidSaid: string): boolean {
   if (kind === "issue") {
-    // The first key is the one createItem uses; compare whole keys so SK-12 doesn't match SK-123.
-    const key = linearKeys(ref)[0];
+    // Same parser as createItem, so the key checked is the key started.
+    const key = parseLinearKey(ref);
     return !!key && linearKeys(davidSaid).includes(key);
   }
   const pr = ref.trim().match(/(\d+)\/?$/)?.[1];
