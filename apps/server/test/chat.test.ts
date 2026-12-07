@@ -39,6 +39,7 @@ vi.mock("../src/workspaces", () => ({ onWorkspaceDelete: vi.fn() }));
 const { startImplementation, startReviews } = await import("../src/chats/chats");
 const { chatPolicy } = await import("../src/chats/policy");
 const { inboxEntries, inboxQueries } = await import("../src/github/api");
+const { isSafeBranchName } = await import("../src/items/worktrees");
 
 beforeEach(() => {
   h.activeItems.clear();
@@ -109,14 +110,14 @@ describe("chatPolicy", () => {
   mkdirSync(join(repo, "src"));
   writeFileSync(join(repo, "src", "a.ts"), "x");
   const decide = (tool: string, input: Record<string, unknown> = {}) =>
-    chatPolicy(tool, input, repo)?.behavior;
+    chatPolicy(tool, input, repo, () => "")?.behavior;
 
-  it("allows reading the repo, read-only commands, Linear reads and factory tools", () => {
+  it("allows reading the repo, read-only commands, Linear reads and listing work", () => {
     expect(decide("Read", { file_path: join(repo, "src", "a.ts") })).toBe("allow");
     expect(decide("Grep", { pattern: "x", path: "src" })).toBe("allow");
     expect(decide("Bash", { command: "git log --oneline -5" })).toBe("allow");
     expect(decide("mcp__plugin_linear_linear__list_issues")).toBe("allow");
-    expect(decide("mcp__factory__start_reviews")).toBe("allow");
+    expect(decide("mcp__factory__list_work")).toBe("allow");
   });
 
   it("asks for everything else", () => {
@@ -127,6 +128,49 @@ describe("chatPolicy", () => {
     expect(decide("mcp__plugin_linear_linear__save_issue")).toBeUndefined();
     expect(decide("WebFetch", { url: "https://example.com" })).toBeUndefined();
     expect(decide("AskUserQuestion")).toBeUndefined();
+  });
+});
+
+describe("starting work from a chat", () => {
+  const decide = (said: string, tool: string, input: Record<string, unknown>) =>
+    chatPolicy(tool, input, "/repo", () => said)?.behavior;
+  const impl = "mcp__factory__start_implementation";
+  const reviews = "mcp__factory__start_reviews";
+
+  it("starts work David named himself", () => {
+    expect(decide("work on sk-123 please", impl, { linear: "SK-123" })).toBe("allow");
+    expect(decide("work on SK-123", impl, { linear: "https://linear.app/x/issue/SK-123/foo" })).toBe("allow");
+    expect(decide("review 3388 and #3390", reviews, { prs: ["3388", "3390"] })).toBe("allow");
+    expect(decide("review 3388", reviews, { prs: ["https://github.com/acme/app-2/pull/3388"] })).toBe(
+      "allow",
+    );
+  });
+
+  it("asks before starting anything he didn't name", () => {
+    // e.g. a request planted in an issue description the agent read
+    expect(decide("summarise SK-123", impl, { linear: "SK-999" })).toBeUndefined();
+    expect(decide("go", impl, { linear: "https://linear.app/x/issue/SK-123/foo" })).toBeUndefined();
+    expect(decide("review 3388", reviews, { prs: ["3388", "4000"] })).toBeUndefined();
+    expect(decide("review 33880", reviews, { prs: ["3388"] })).toBeUndefined();
+    expect(decide("review", reviews, { prs: [] })).toBeUndefined();
+    expect(decide("work on SK-123", impl, { linear: "SK-123", baseBranch: "release" })).toBeUndefined();
+  });
+
+  it("only accepts plain branch names as a base", () => {
+    for (const ok of ["main", "release/2026-12", "feat.x_y"]) expect(isSafeBranchName(ok)).toBe(true);
+    for (const bad of [
+      "--upload-pack=touch x",
+      "-x",
+      "a..b",
+      "a b",
+      "a//b",
+      "a/",
+      "a.lock",
+      "a~1",
+      "a:b",
+      "",
+    ])
+      expect(isSafeBranchName(bad)).toBe(false);
   });
 });
 

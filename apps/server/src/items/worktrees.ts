@@ -14,6 +14,19 @@ export function sanitizeBranch(name: string): string {
     .slice(0, 120);
 }
 
+/** A plain branch name: no option-like leading dash, no ref syntax git would interpret. */
+export function isSafeBranchName(name: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) &&
+    !name.includes("..") &&
+    !name.includes("//") &&
+    !name.endsWith("/") &&
+    !name.endsWith(".") &&
+    !name.endsWith(".lock") &&
+    name.length <= 200
+  );
+}
+
 export function slugify(text: string, max = 40): string {
   return text
     .toLowerCase()
@@ -53,8 +66,14 @@ export async function createWorktree(
     throw new Error(`Worktree path ${path} already exists on another branch (${current ?? "unknown"})`);
   }
   await mkdir(dirname(path), { recursive: true });
-  await git(ws.repoPath, ["fetch", "origin", base], { timeoutMs: 300_000 });
-  await git(ws.repoPath, ["fetch", "origin", branch], { timeoutMs: 300_000 }).catch(() => {});
+  if (!isSafeBranchName(base)) throw new Error(`Not a valid base branch: ${base}`);
+  // Full refspecs, so a name can never be read as a git option
+  await git(ws.repoPath, ["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], {
+    timeoutMs: 300_000,
+  });
+  await git(ws.repoPath, ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], {
+    timeoutMs: 300_000,
+  }).catch(() => {});
 
   if (await refExists(ws.repoPath, `refs/heads/${branch}`)) {
     await git(ws.repoPath, ["worktree", "add", path, branch]);

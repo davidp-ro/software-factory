@@ -52,6 +52,7 @@ import { errorMessage, log, newId, now, truncate } from "../util";
 import {
   copyGlobs,
   createWorktree,
+  isSafeBranchName,
   removeWorktree,
   sanitizeBranch,
   slugify,
@@ -178,23 +179,15 @@ export function createItem(body: CreateItemBody) {
     .prepare("SELECT id FROM items WHERE workspace_id = ? AND linear_key = ? AND archived_at IS NULL")
     .get(ws.id, key) as { id: string } | undefined;
   if (dup) throw new BadRequest(`${key} already has an active item.`);
+  const base = body.baseBranch?.trim() || ws.defaultBase;
+  if (!isSafeBranchName(base)) throw new BadRequest(`Not a valid branch name: ${base}`);
   const id = newId();
   const d = getSettings().defaults.planning;
   const ts = now();
   db.prepare(
     `INSERT INTO items (id, workspace_id, linear_key, linear_url, mode, status, base_branch, model, effort, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'planning', 'intake', ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    ws.id,
-    key,
-    body.linear.startsWith("http") ? body.linear : null,
-    body.baseBranch || ws.defaultBase,
-    d.model,
-    d.effort,
-    ts,
-    ts,
-  );
+  ).run(id, ws.id, key, body.linear.startsWith("http") ? body.linear : null, base, d.model, d.effort, ts, ts);
   publishItem(id);
   startPrep(id);
   return id;
