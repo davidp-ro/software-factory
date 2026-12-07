@@ -1,16 +1,16 @@
 import { type Effort, type Item, MODES, type Mode, type PrepContext } from "@sf/shared";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { Archive, ClipboardCheck, Copy, FileText, Square } from "lucide-react";
 import { Popover } from "radix-ui";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
 import { Markdown } from "../components/markdown";
+import { ArchiveItemDialog, ItemMenu } from "../components/menus";
 import { ModelEffort } from "../components/model-effort";
 import { Chip, EmptyState, ExtLink, Lamp, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
-import { Dialog } from "../components/ui/dialog";
+import { copyText } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
 import { api } from "../lib/api";
 import { cx, formatCost, timeAgo, timeUntil } from "../lib/format";
@@ -71,45 +71,47 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
   const [archiving, setArchiving] = useState(false);
 
   return (
-    <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
-      <div className="flex items-center gap-3">
-        {item.linearUrl ? (
-          <ExtLink href={item.linearUrl} className="font-mono text-xs text-muted" title="Open in Linear">
-            {item.linearKey}
-          </ExtLink>
-        ) : (
-          <span className="font-mono text-xs text-muted">{item.linearKey}</span>
-        )}
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{itemTitle(item)}</h1>
-        <StatusText tone={status.tone} label={status.label} />
-        {running && (
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => void stop.run()}
-            disabled={stop.pending}
-            title="Stop the agent"
-          >
-            <Square size={11} fill="currentColor" /> Stop
+    <ItemMenu item={item}>
+      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
+        <div className="flex items-center gap-3">
+          {item.linearUrl ? (
+            <ExtLink href={item.linearUrl} className="font-mono text-xs text-muted" title="Open in Linear">
+              {item.linearKey}
+            </ExtLink>
+          ) : (
+            <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+          )}
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{itemTitle(item)}</h1>
+          <StatusText tone={status.tone} label={status.label} />
+          {running && (
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => void stop.run()}
+              disabled={stop.pending}
+              title="Stop the agent"
+            >
+              <Square size={11} fill="currentColor" /> Stop
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setArchiving(true)} title="Archive">
+            <Archive size={13} />
           </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => setArchiving(true)} title="Archive">
-          <Archive size={13} />
-        </Button>
-      </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ModeSwitcher item={item} running={running} />
-        <ItemModelEffort item={item} />
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-4 text-2xs text-muted">
-          {item.pr && <PrBadge pr={item.pr} />}
-          {item.worktreePath && <WorktreePath path={item.worktreePath} branch={item.branch} />}
-          <span className="shrink-0 font-mono" title="Total cost so far">
-            {formatCost(item.costUsd)}
-          </span>
         </div>
-      </div>
-      <ArchiveDialog item={item} open={archiving} onOpenChange={setArchiving} />
-    </header>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <ModeSwitcher item={item} running={running} />
+          <ItemModelEffort item={item} />
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-4 text-2xs text-muted">
+            {item.pr && <PrBadge pr={item.pr} />}
+            {item.worktreePath && <WorktreePath path={item.worktreePath} branch={item.branch} />}
+            <span className="shrink-0 font-mono" title="Total cost so far">
+              {formatCost(item.costUsd)}
+            </span>
+          </div>
+        </div>
+        <ArchiveItemDialog item={item} open={archiving} onOpenChange={setArchiving} />
+      </header>
+    </ItemMenu>
   );
 }
 
@@ -211,11 +213,7 @@ function PrBadge({ pr }: { pr: NonNullable<Item["pr"]> }) {
 }
 
 function WorktreePath({ path, branch }: { path: string; branch: string | null }) {
-  const copy = () =>
-    void navigator.clipboard.writeText(path).then(
-      () => toast.success("Copied worktree path"),
-      () => toast.error("Couldn't copy to the clipboard"),
-    );
+  const copy = () => copyText(path, "worktree path");
   return (
     <button
       type="button"
@@ -325,47 +323,8 @@ function StatusBanner({ item }: { item: Item }) {
           <Archive size={12} /> Archive
         </Button>
       )}
-      <ArchiveDialog item={item} open={archiving} onOpenChange={setArchiving} />
+      <ArchiveItemDialog item={item} open={archiving} onOpenChange={setArchiving} />
     </div>
-  );
-}
-
-function ArchiveDialog({
-  item,
-  open,
-  onOpenChange,
-}: {
-  item: Item;
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-}) {
-  const navigate = useNavigate();
-  const archive = useAction(() => api.archiveItem(item.id), `Archived ${item.linearKey}`);
-  const submit = async () => {
-    if (!(await archive.run())) return;
-    onOpenChange(false);
-    void navigate({ to: "/w/$workspaceId/implement", params: { workspaceId: item.workspaceId } });
-  };
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`Archive ${item.linearKey}?`}
-      description="Stops any running agent and hides the item. The branch and PR stay on GitHub."
-      onSubmit={() => void submit()}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={archive.pending}>
-            Archive
-          </Button>
-        </>
-      }
-    >
-      <p className="text-xs text-muted">{item.title}</p>
-    </Dialog>
   );
 }
 

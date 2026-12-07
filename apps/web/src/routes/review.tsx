@@ -2,6 +2,7 @@ import type { ReviewPr } from "@sf/shared";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { ReviewMenu } from "../components/menus";
 import { ListGroupLabel, ListPane } from "../components/pane";
 import { Chip, EmptyState, Kbd, Lamp, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
@@ -88,60 +89,62 @@ function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
   const round = pr.latestRound;
   const status = round ? REVIEW_STATUS[round.status] : null;
   return (
-    <Link
-      to="/w/$workspaceId/review/$prId"
-      params={{ workspaceId: pr.workspaceId, prId: pr.id }}
-      className={cx(
-        "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
-        selected && "bg-raised",
-      )}
-    >
-      {pr.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
-      <div className="flex items-center gap-2 text-xs">
-        <span className="font-mono text-muted">#{pr.number}</span>
-        <span className="ml-auto flex items-center gap-1.5">
-          <Chip
-            title={
-              pr.source === "user"
-                ? "Review requested from you"
-                : pr.source === "team"
-                  ? "Review requested from your team"
-                  : "Added by hand"
-            }
-          >
-            {SOURCE_LABEL[pr.source]}
-          </Chip>
-          <NeedsYou count={pr.needsYou} />
-        </span>
-      </div>
-      <div className="line-clamp-2 text-sm leading-5">{pr.title}</div>
-      <div className="flex items-center gap-1.5 text-2xs text-muted">
-        {pr.agentRunning ? (
-          <>
-            <Lamp tone="run" /> <span className="text-run">Agent working</span>
-          </>
-        ) : status ? (
-          <>
-            <Lamp tone={status.tone} />
-            <span>
-              Round {round?.roundNo}: {status.label}
-            </span>
-          </>
-        ) : (
-          <>
-            <Lamp tone="idle" /> <span>Not reviewed</span>
-          </>
+    <ReviewMenu pr={pr}>
+      <Link
+        to="/w/$workspaceId/review/$prId"
+        params={{ workspaceId: pr.workspaceId, prId: pr.id }}
+        className={cx(
+          "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
+          selected && "bg-raised",
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-faint">
-          {pr.isDraft && <span>draft</span>}
-          {!pr.requestActive && pr.source !== "manual" && (
-            <span title="The review request was withdrawn">request withdrawn</span>
+      >
+        {pr.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
+        <div className="flex items-center gap-2 text-xs">
+          <span className="font-mono text-muted">#{pr.number}</span>
+          <span className="ml-auto flex items-center gap-1.5">
+            <Chip
+              title={
+                pr.source === "user"
+                  ? "Review requested from you"
+                  : pr.source === "team"
+                    ? "Review requested from your team"
+                    : "Added by hand"
+              }
+            >
+              {SOURCE_LABEL[pr.source]}
+            </Chip>
+            <NeedsYou count={pr.needsYou} />
+          </span>
+        </div>
+        <div className="line-clamp-2 text-sm leading-5">{pr.title}</div>
+        <div className="flex items-center gap-1.5 text-2xs text-muted">
+          {pr.agentRunning ? (
+            <>
+              <Lamp tone="run" /> <span className="text-run">Agent working</span>
+            </>
+          ) : status ? (
+            <>
+              <Lamp tone={status.tone} />
+              <span>
+                Round {round?.roundNo}: {status.label}
+              </span>
+            </>
+          ) : (
+            <>
+              <Lamp tone="idle" /> <span>Not reviewed</span>
+            </>
           )}
-          {pr.author && <span>{pr.author}</span>}
-          <span>{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
-        </span>
-      </div>
-    </Link>
+          <span className="ml-auto flex shrink-0 items-center gap-2 text-faint">
+            {pr.isDraft && <span>draft</span>}
+            {!pr.requestActive && pr.source !== "manual" && (
+              <span title="The review request was withdrawn">request withdrawn</span>
+            )}
+            {pr.author && <span>{pr.author}</span>}
+            <span>{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
+          </span>
+        </div>
+      </Link>
+    </ReviewMenu>
   );
 }
 

@@ -1,13 +1,14 @@
 import type { Finding, ReviewDetail, ReviewPr, ReviewRound } from "@sf/shared";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { ChevronRight, History, ListChecks, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
 import { InlineCode, Markdown } from "../components/markdown";
+import { copy, DismissReviewDialog, fileEntries, ReviewMenu } from "../components/menus";
 import { Chip, EmptyState, ExtLink, Lamp, Spinner, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
-import { Dialog } from "../components/ui/dialog";
+import { ContextMenu, type MenuEntry } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
 import { api } from "../lib/api";
 import { cx, formatDateTime, lineRange, shortSha } from "../lib/format";
@@ -62,44 +63,46 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
   const status = pr.latestRound ? REVIEW_STATUS[pr.latestRound.status] : null;
 
   return (
-    <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
-      <div className="flex items-center gap-3">
-        <ExtLink href={pr.url} className="font-mono text-xs text-muted" title="Open on GitHub">
-          #{pr.number}
-        </ExtLink>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{pr.title}</h1>
-        {pr.agentRunning ? (
-          <StatusText tone="run" label="Agent working" />
-        ) : (
-          status && <StatusText tone={status.tone} label={status.label} />
-        )}
-        {pr.agentRunning && (
-          <Button size="sm" variant="danger" onClick={() => void stop.run()} disabled={stop.pending}>
-            <Square size={11} fill="currentColor" /> Stop
+    <ReviewMenu pr={pr}>
+      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
+        <div className="flex items-center gap-3">
+          <ExtLink href={pr.url} className="font-mono text-xs text-muted" title="Open on GitHub">
+            #{pr.number}
+          </ExtLink>
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{pr.title}</h1>
+          {pr.agentRunning ? (
+            <StatusText tone="run" label="Agent working" />
+          ) : (
+            status && <StatusText tone={status.tone} label={status.label} />
+          )}
+          {pr.agentRunning && (
+            <Button size="sm" variant="danger" onClick={() => void stop.run()} disabled={stop.pending}>
+              <Square size={11} fill="currentColor" /> Stop
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setDismissing(true)} title="Remove from the list">
+            <Trash2 size={13} />
           </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => setDismissing(true)} title="Remove from the list">
-          <Trash2 size={13} />
-        </Button>
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
-        {ws && (
-          <span>
-            {ws.ghOwner}/{ws.ghRepo}
-          </span>
-        )}
-        {pr.author && <span>by {pr.author}</span>}
-        {pr.headRef && (
-          <span className="font-mono">
-            {pr.headRef} <span className="text-faint">into</span> {pr.baseRef}
-          </span>
-        )}
-        {pr.headSha && <span className="font-mono text-faint">{shortSha(pr.headSha)}</span>}
-        {pr.isDraft && <Chip>draft</Chip>}
-        {pr.state !== "OPEN" && <Chip>{pr.state.toLowerCase()}</Chip>}
-      </div>
-      <DismissDialog pr={pr} open={dismissing} onOpenChange={setDismissing} />
-    </header>
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
+          {ws && (
+            <span>
+              {ws.ghOwner}/{ws.ghRepo}
+            </span>
+          )}
+          {pr.author && <span>by {pr.author}</span>}
+          {pr.headRef && (
+            <span className="font-mono">
+              {pr.headRef} <span className="text-faint">into</span> {pr.baseRef}
+            </span>
+          )}
+          {pr.headSha && <span className="font-mono text-faint">{shortSha(pr.headSha)}</span>}
+          {pr.isDraft && <Chip>draft</Chip>}
+          {pr.state !== "OPEN" && <Chip>{pr.state.toLowerCase()}</Chip>}
+        </div>
+        <DismissReviewDialog pr={pr} open={dismissing} onOpenChange={setDismissing} />
+      </header>
+    </ReviewMenu>
   );
 }
 
@@ -216,63 +219,73 @@ function FindingsCard({ round, findings }: { round: ReviewRound; findings: Findi
       {round.summary && <Markdown text={round.summary} className="mb-3 text-xs text-muted" />}
       <ol className="flex flex-col divide-y divide-line">
         {findings.map((f) => (
-          <FindingRow key={f.id} finding={f} />
+          <FindingRow key={f.id} prId={round.prId} finding={f} />
         ))}
       </ol>
     </Disclosure>
   );
 }
 
-function FindingRow({ finding: f }: { finding: Finding }) {
+function FindingRow({ prId, finding: f }: { prId: string; finding: Finding }) {
   const [open, setOpen] = useState(true);
   const lines = lineRange(f.startLine, f.line);
+  // Line numbers on the old side don't exist in the PR's checkout.
+  const line = f.side === "LEFT" ? null : (f.startLine ?? f.line);
+  const menu: MenuEntry[] = [
+    ...fileEntries({ kind: "review", id: prId }, f.path, line),
+    "-",
+    copy("Copy finding", `${f.title}\n\n${f.body}`, "finding"),
+    copy("Copy suggested change", f.suggestion, "suggested change"),
+  ];
   return (
-    <li className="py-2 first:pt-0 last:pb-0">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-start gap-2 text-left"
-      >
-        <span className="w-5 shrink-0 pt-px text-right font-mono text-xs text-faint">{f.ordinal}</span>
-        <Chip tone={SEVERITY_TONE[f.severity]} className="mt-px w-16 justify-center">
-          {f.severity}
-        </Chip>
-        <span className="min-w-0 flex-1">
-          <span className="text-sm font-medium">
-            <InlineCode text={f.title} />
-          </span>
-          {f.path && (
-            <span className="mt-0.5 block truncate font-mono text-2xs text-muted">
-              {f.path}
-              {lines && `:${lines}`}
-              {f.side === "LEFT" && <span className="text-faint"> (old)</span>}
+    <ContextMenu items={menu}>
+      <li className="py-2 first:pt-0 last:pb-0">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex w-full items-start gap-2 text-left"
+        >
+          <span className="w-5 shrink-0 pt-px text-right font-mono text-xs text-faint">{f.ordinal}</span>
+          <Chip tone={SEVERITY_TONE[f.severity]} className="mt-px w-16 justify-center">
+            {f.severity}
+          </Chip>
+          <span className="min-w-0 flex-1">
+            <span className="text-sm font-medium">
+              <InlineCode text={f.title} />
             </span>
-          )}
-        </span>
-        <ChevronRight
-          size={13}
-          className={cx("mt-1 shrink-0 text-faint transition-transform", open && "rotate-90")}
-        />
-      </button>
-      {open && (
-        <div className="mt-1.5 ml-7 flex flex-col gap-2">
-          {f.quotedCode && (
-            <pre className="overflow-x-auto rounded border border-line bg-sunken px-2.5 py-1.5 font-mono text-2xs text-muted">
-              {f.quotedCode}
-            </pre>
-          )}
-          <Markdown text={f.body} className="text-xs" />
-          {f.suggestion && (
-            <div>
-              <div className="mb-0.5 text-2xs text-ok">Suggested change</div>
-              <pre className="overflow-x-auto rounded border border-ok/30 bg-sunken px-2.5 py-1.5 font-mono text-2xs">
-                {f.suggestion}
+            {f.path && (
+              <span className="mt-0.5 block truncate font-mono text-2xs text-muted">
+                {f.path}
+                {lines && `:${lines}`}
+                {f.side === "LEFT" && <span className="text-faint"> (old)</span>}
+              </span>
+            )}
+          </span>
+          <ChevronRight
+            size={13}
+            className={cx("mt-1 shrink-0 text-faint transition-transform", open && "rotate-90")}
+          />
+        </button>
+        {open && (
+          <div className="mt-1.5 ml-7 flex flex-col gap-2">
+            {f.quotedCode && (
+              <pre className="overflow-x-auto rounded border border-line bg-sunken px-2.5 py-1.5 font-mono text-2xs text-muted">
+                {f.quotedCode}
               </pre>
-            </div>
-          )}
-        </div>
-      )}
-    </li>
+            )}
+            <Markdown text={f.body} className="text-xs" />
+            {f.suggestion && (
+              <div>
+                <div className="mb-0.5 text-2xs text-ok">Suggested change</div>
+                <pre className="overflow-x-auto rounded border border-ok/30 bg-sunken px-2.5 py-1.5 font-mono text-2xs">
+                  {f.suggestion}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+      </li>
+    </ContextMenu>
   );
 }
 
@@ -306,45 +319,5 @@ function RoundHistory({ rounds, findings }: { rounds: ReviewRound[]; findings: F
         })}
       </ul>
     </Disclosure>
-  );
-}
-
-function DismissDialog({
-  pr,
-  open,
-  onOpenChange,
-}: {
-  pr: ReviewPr;
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-}) {
-  const navigate = useNavigate();
-  const dismiss = useAction(() => api.dismissReview(pr.id), `Removed #${pr.number}`);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`Remove #${pr.number} from the list?`}
-      description="Stops any running review agent. A new review request brings it back."
-      onSubmit={() =>
-        void dismiss.run().then((ok) => {
-          if (!ok) return;
-          onOpenChange(false);
-          void navigate({ to: "/w/$workspaceId/review", params: { workspaceId: pr.workspaceId } });
-        })
-      }
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={dismiss.pending}>
-            Remove
-          </Button>
-        </>
-      }
-    >
-      <p className="text-xs text-muted">{pr.title}</p>
-    </Dialog>
   );
 }

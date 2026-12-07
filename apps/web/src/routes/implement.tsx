@@ -2,6 +2,7 @@ import type { Item } from "@sf/shared";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { ItemMenu } from "../components/menus";
 import { ListGroupLabel, ListPane } from "../components/pane";
 import { EmptyState, Kbd, Lamp, ModeChip, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
@@ -79,36 +80,38 @@ export function ImplementLayout() {
 function ItemRow({ item, selected }: { item: Item; selected: boolean }) {
   const status = ITEM_STATUS[item.status];
   return (
-    <Link
-      to="/w/$workspaceId/implement/$itemId"
-      params={{ workspaceId: item.workspaceId, itemId: item.id }}
-      className={cx(
-        "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
-        selected && "bg-raised",
-      )}
-    >
-      {item.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-xs text-muted">{item.linearKey}</span>
-        <ModeChip mode={item.mode} />
-        <span className="ml-auto flex items-center gap-2">
-          {item.pr && <span className="font-mono text-2xs text-faint">#{item.pr.number}</span>}
-          <NeedsYou count={item.needsYou} />
-        </span>
-      </div>
-      <div className={cx("line-clamp-2 text-sm leading-5", !item.title && "text-faint italic")}>
-        {itemTitle(item)}
-      </div>
-      <div className="flex items-center gap-1.5 text-2xs text-muted">
-        <Lamp tone={status.tone} />
-        <span className="shrink-0">{status.label}</span>
-        {item.activity && status.tone === "run" ? (
-          <span className="min-w-0 truncate font-mono text-faint">{item.activity}</span>
-        ) : (
-          <span className="ml-auto shrink-0 text-faint">{timeAgo(item.updatedAt)}</span>
+    <ItemMenu item={item}>
+      <Link
+        to="/w/$workspaceId/implement/$itemId"
+        params={{ workspaceId: item.workspaceId, itemId: item.id }}
+        className={cx(
+          "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
+          selected && "bg-raised",
         )}
-      </div>
-    </Link>
+      >
+        {item.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+          <ModeChip mode={item.mode} />
+          <span className="ml-auto flex items-center gap-2">
+            {item.pr && <span className="font-mono text-2xs text-faint">#{item.pr.number}</span>}
+            <NeedsYou count={item.needsYou} />
+          </span>
+        </div>
+        <div className={cx("line-clamp-2 text-sm leading-5", !item.title && "text-faint italic")}>
+          {itemTitle(item)}
+        </div>
+        <div className="flex items-center gap-1.5 text-2xs text-muted">
+          <Lamp tone={status.tone} />
+          <span className="shrink-0">{status.label}</span>
+          {item.activity && status.tone === "run" ? (
+            <span className="min-w-0 truncate font-mono text-faint">{item.activity}</span>
+          ) : (
+            <span className="ml-auto shrink-0 text-faint">{timeAgo(item.updatedAt)}</span>
+          )}
+        </div>
+      </Link>
+    </ItemMenu>
   );
 }
 

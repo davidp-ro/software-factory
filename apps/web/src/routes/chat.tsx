@@ -3,6 +3,7 @@ import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { Composer } from "../components/chat/composer";
+import { ChatMenu } from "../components/menus";
 import { ListPane, PageHeader } from "../components/pane";
 import { EmptyState, Kbd, Lamp, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
@@ -64,30 +65,32 @@ export function ChatLayout() {
 
 function ChatRow({ chat, selected }: { chat: Chat; selected: boolean }) {
   return (
-    <Link
-      to="/w/$workspaceId/chat/$chatId"
-      params={{ workspaceId: chat.workspaceId, chatId: chat.id }}
-      className={cx(
-        "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
-        selected && "bg-raised",
-      )}
-    >
-      {chat.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
-      <div className="flex items-start gap-2">
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5">{chat.title}</span>
-        <NeedsYou count={chat.needsYou} />
-      </div>
-      <div className="flex items-center gap-1.5 text-2xs text-muted">
-        {chat.agentRunning ? (
-          <>
-            <Lamp tone="run" />
-            <span className="min-w-0 truncate font-mono text-faint">{chat.activity ?? "Working"}</span>
-          </>
-        ) : (
-          <span className="ml-auto shrink-0 text-faint">{timeAgo(chat.updatedAt)}</span>
+    <ChatMenu chat={chat}>
+      <Link
+        to="/w/$workspaceId/chat/$chatId"
+        params={{ workspaceId: chat.workspaceId, chatId: chat.id }}
+        className={cx(
+          "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
+          selected && "bg-raised",
         )}
-      </div>
-    </Link>
+      >
+        {chat.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
+        <div className="flex items-start gap-2">
+          <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5">{chat.title}</span>
+          <NeedsYou count={chat.needsYou} />
+        </div>
+        <div className="flex items-center gap-1.5 text-2xs text-muted">
+          {chat.agentRunning ? (
+            <>
+              <Lamp tone="run" />
+              <span className="min-w-0 truncate font-mono text-faint">{chat.activity ?? "Working"}</span>
+            </>
+          ) : (
+            <span className="ml-auto shrink-0 text-faint">{timeAgo(chat.updatedAt)}</span>
+          )}
+        </div>
+      </Link>
+    </ChatMenu>
   );
 }
 

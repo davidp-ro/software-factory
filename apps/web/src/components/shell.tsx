@@ -1,3 +1,4 @@
+import type { Workspace } from "@sf/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRight, GitPullRequest, Hammer, LayoutGrid, MessageSquare, Settings } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   useWorkspaces,
 } from "../lib/queries";
 import { useStream } from "../lib/stream";
+import { WorkspaceMenu } from "./menus";
 import { Kbd, Lamp, NeedsYou, Spinner } from "./ui/bits";
 import { Button } from "./ui/button";
 import { UsageBar } from "./usage";
@@ -199,9 +201,7 @@ function Sidebar() {
           workspaces.map((ws) => (
             <WorkspaceGroup
               key={ws.id}
-              id={ws.id}
-              name={ws.name}
-              repo={`${ws.ghOwner}/${ws.ghRepo}`}
+              ws={ws}
               needs={needs.byWorkspace[ws.id] ?? NO_NEEDS}
               open={ws.id === current || !collapsed.includes(ws.id)}
               current={ws.id === current}
@@ -219,35 +219,34 @@ function Sidebar() {
 }
 
 function WorkspaceGroup({
-  id,
-  name,
-  repo,
+  ws,
   needs,
   open,
   current,
   onToggle,
 }: {
-  id: string;
-  name: string;
-  repo: string;
+  ws: Workspace;
   needs: NeedsYouCounts;
   open: boolean;
   current: boolean;
   onToggle: () => void;
 }) {
+  const repo = `${ws.ghOwner}/${ws.ghRepo}`;
   return (
     <Collapsible.Root open={open} onOpenChange={() => !current && onToggle()} className="mt-2">
-      <Collapsible.Trigger
-        title={current ? repo : `${repo} (click to ${open ? "collapse" : "expand"})`}
-        className="group flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted"
-      >
-        <ChevronRight
-          size={12}
-          className={cx("shrink-0 transition-transform", open && "rotate-90", current && "opacity-40")}
-        />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        {!open && <NeedsYou count={needs.total} />}
-      </Collapsible.Trigger>
+      <WorkspaceMenu ws={ws}>
+        <Collapsible.Trigger
+          title={current ? repo : `${repo} (click to ${open ? "collapse" : "expand"})`}
+          className="group flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted"
+        >
+          <ChevronRight
+            size={12}
+            className={cx("shrink-0 transition-transform", open && "rotate-90", current && "opacity-40")}
+          />
+          <span className="min-w-0 flex-1 truncate">{ws.name}</span>
+          {!open && <NeedsYou count={needs.total} />}
+        </Collapsible.Trigger>
+      </WorkspaceMenu>
       <Collapsible.Content className="flex flex-col gap-0.5">
         {SECTIONS.map((section) => {
           const nav = SECTION_NAV[section];
@@ -255,7 +254,7 @@ function WorkspaceGroup({
             <Link
               key={section}
               to={SECTION_PATH[section]}
-              params={{ workspaceId: id }}
+              params={{ workspaceId: ws.id }}
               className="group flex h-8 items-center gap-2.5 rounded-md pr-2 pl-5 text-sm text-muted hover:bg-raised hover:text-fg"
               activeProps={{ className: "bg-raised !text-fg" }}
             >

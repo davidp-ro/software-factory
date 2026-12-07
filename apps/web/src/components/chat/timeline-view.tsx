@@ -1,4 +1,4 @@
-import type { ChatEvent } from "@sf/shared";
+import type { ChatEvent, ThreadId } from "@sf/shared";
 import {
   Bot,
   ChevronRight,
@@ -20,25 +20,30 @@ import type { Delta } from "../../lib/live";
 import { MODE_LABEL } from "../../lib/status";
 import { InteractionCard } from "../interactions/interaction-card";
 import { Markdown } from "../markdown";
+import { copy, fileEntries, type OpenTarget, threadTarget } from "../menus";
 import { Spinner } from "../ui/bits";
+import { ContextMenu, type MenuEntry } from "../ui/context-menu";
 import { parseStartResults, START_TOOLS, StartCard } from "./start-card";
 import { isSubagentTool, type TimelineNode, toolLabel, toolSummary } from "./timeline";
 
 interface Ctx {
   deltas: Delta[];
   running: boolean;
+  target: OpenTarget;
 }
 
 export function TimelineView({
+  thread,
   nodes,
   deltas,
   running,
 }: {
+  thread: ThreadId;
   nodes: TimelineNode[];
   deltas: Delta[];
   running: boolean;
 }) {
-  const ctx = { deltas, running };
+  const ctx = { deltas, running, target: threadTarget(thread) };
   return (
     <div className="flex flex-col gap-3">
       <NodeList nodes={nodes} ctx={ctx} />
@@ -109,15 +114,23 @@ function EventRow({ event }: { event: ChatEvent }) {
     case "user_text":
       return event.payload.source === "user" ? (
         <div className="flex justify-end">
-          <div className="max-w-[82%] rounded-lg rounded-br-sm border border-line bg-raised px-3 py-2 text-sm">
-            <Markdown text={event.payload.text} />
-          </div>
+          <ContextMenu items={[copy("Copy message", event.payload.text, "message")]}>
+            <div className="max-w-[82%] rounded-lg rounded-br-sm border border-line bg-raised px-3 py-2 text-sm">
+              <Markdown text={event.payload.text} />
+            </div>
+          </ContextMenu>
         </div>
       ) : (
         <FactoryMessage text={event.payload.text} />
       );
     case "assistant_text":
-      return <Markdown text={event.payload.text} className="text-sm" />;
+      return (
+        <ContextMenu items={[copy("Copy message", event.payload.text, "message")]}>
+          <div>
+            <Markdown text={event.payload.text} className="text-sm" />
+          </div>
+        </ContextMenu>
+      );
     case "thinking":
       return event.payload.text.trim() ? <Thinking text={event.payload.text} /> : null;
     case "result":
@@ -293,6 +306,10 @@ function json(v: unknown): string {
 
 const RESULT_PREVIEW = 4000;
 
+const FILE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+const lineOf = (v: unknown) => (typeof v === "number" && v > 0 ? Math.floor(v) : null);
+
 function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>; ctx: Ctx }) {
   const name = node.call?.payload.name ?? "Tool result";
   const subagent = isSubagentTool(name);
@@ -305,32 +322,42 @@ function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>;
   const pending = !result && ctx.running;
   const childDeltas = ctx.deltas.filter((d) => d.parent === node.toolUseId);
   const content = result?.content ?? "";
+  const input = (node.call?.payload.input ?? {}) as Record<string, unknown>;
+  const menu: MenuEntry[] = [
+    ...fileEntries(ctx.target, FILE_TOOLS.has(name) ? summary : null, lineOf(input.offset)),
+    "-",
+    name === "Bash" && copy("Copy command", summary, "command"),
+    node.call && copy("Copy input", json(node.call.payload.input), "input"),
+    copy(subagent ? "Copy what it returned" : "Copy result", content, "result"),
+  ];
 
   return (
     <div className={cx("text-xs", subagent && "rounded-md border border-line bg-panel")}>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className={cx(
-          "group flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised",
-          subagent && "px-2.5 py-1.5",
-        )}
-      >
-        <ChevronRight
-          size={12}
-          className={cx("shrink-0 text-faint transition-transform", open && "rotate-90")}
-        />
-        <Icon size={13} className={cx("shrink-0", result?.isError ? "text-err" : "text-muted")} />
-        <span className="shrink-0 font-medium text-fg">{label.name}</span>
-        {label.server && <span className="shrink-0 text-faint">{label.server}</span>}
-        <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">{summary}</span>
-        {subagent && node.children.length > 0 && (
-          <span className="shrink-0 text-2xs text-faint">{node.children.length} steps</span>
-        )}
-        {pending && <Spinner className="text-run" />}
-        {result?.isError && <span className="shrink-0 text-2xs text-err">failed</span>}
-      </button>
+      <ContextMenu items={menu}>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className={cx(
+            "group flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised",
+            subagent && "px-2.5 py-1.5",
+          )}
+        >
+          <ChevronRight
+            size={12}
+            className={cx("shrink-0 text-faint transition-transform", open && "rotate-90")}
+          />
+          <Icon size={13} className={cx("shrink-0", result?.isError ? "text-err" : "text-muted")} />
+          <span className="shrink-0 font-medium text-fg">{label.name}</span>
+          {label.server && <span className="shrink-0 text-faint">{label.server}</span>}
+          <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">{summary}</span>
+          {subagent && node.children.length > 0 && (
+            <span className="shrink-0 text-2xs text-faint">{node.children.length} steps</span>
+          )}
+          {pending && <Spinner className="text-run" />}
+          {result?.isError && <span className="shrink-0 text-2xs text-err">failed</span>}
+        </button>
+      </ContextMenu>
       {open && (
         <div className={cx("mt-1 mb-1 flex flex-col gap-2", subagent ? "px-3 pb-2" : "ml-[30px]")}>
           {!subagent && node.call && <CodeBlock label="Input">{json(node.call.payload.input)}</CodeBlock>}

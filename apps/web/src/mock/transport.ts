@@ -635,6 +635,7 @@ const routes: [Method, RegExp, Handler][] = [
   ],
   ["PATCH", /^\/api\/chats\/([^/]+)$/, ([id], body: Partial<Chat>) => patchChat(id!, body)],
   ["DELETE", /^\/api\/chats\/([^/]+)$/, ([id]) => patchChat(id!, { archivedAt: now() })],
+  ["POST", /^\/api\/open$/, () => ({ ok: true })],
   [
     "POST",
     /^\/api\/reviews$/,

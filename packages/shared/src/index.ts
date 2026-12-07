@@ -501,6 +501,13 @@ export const AddReviewBody = z.object({ workspaceId: z.string(), pr: z.string().
 export const NewRoundBody = z.object({ fresh: z.boolean() });
 export const CreateChatBody = z.object({ workspaceId: z.string(), text: z.string().min(1) });
 export const UpdateChatBody = UpdateItemBody;
+export const OpenBody = z.object({
+  target: z.object({ kind: z.enum(["item", "review", "chat", "workspace"]), id: z.string() }),
+  app: z.enum(["vscode", "finder", "terminal"]),
+  /** A file inside the target's folder, relative to it. */
+  file: z.string().min(1).optional(),
+  line: z.number().int().positive().optional(),
+});
 export const UpdateSettingsBody = z.record(z.string(), z.unknown());
 
 export type CreateWorkspaceBody = z.infer<typeof CreateWorkspaceBody>;
@@ -511,6 +518,7 @@ export type SwitchModeBody = z.infer<typeof SwitchModeBody>;
 export type AddReviewBody = z.infer<typeof AddReviewBody>;
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 export type UpdateChatBody = z.infer<typeof UpdateChatBody>;
+export type OpenBody = z.infer<typeof OpenBody>;
 
 /** Mutating requests must send this header; it forces a CORS preflight that the server never approves. */
 export const CSRF_HEADER = "x-software-factory";
@@ -543,6 +551,7 @@ export const API_ROUTES = {
   chatMessage: "POST /api/chats/:id/messages",
   chatStop: "POST /api/chats/:id/stop",
   archiveChat: "DELETE /api/chats/:id",
+  open: "POST /api/open",
   updateSettings: "PATCH /api/settings",
   refreshHealth: "POST /api/health/refresh",
   pollNow: "POST /api/poll",

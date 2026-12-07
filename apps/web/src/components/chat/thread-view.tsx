@@ -85,7 +85,7 @@ export function ThreadView({
         {data && nodes.length === 0 && liveState.deltas.length === 0 && emptyText && (
           <div className="py-6 text-center text-xs text-faint">{emptyText}</div>
         )}
-        <TimelineView nodes={nodes} deltas={liveState.deltas} running={running} />
+        <TimelineView thread={thread} nodes={nodes} deltas={liveState.deltas} running={running} />
         {running && (
           <div className="flex items-center gap-2 pt-1 text-xs text-muted">
             <Lamp tone="run" />

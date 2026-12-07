@@ -8,6 +8,7 @@ import type {
   CreateWorkspaceBody,
   InteractionResponse,
   Item,
+  OpenBody,
   ReviewDetail,
   ReviewPr,
   Settings,
@@ -76,6 +77,8 @@ export const api = {
   sendChatMessage: (id: string, text: string) => post(`/api/chats/${enc(id)}/messages`, { text }),
   stopChat: (id: string) => post(`/api/chats/${enc(id)}/stop`),
   archiveChat: (id: string) => del(`/api/chats/${enc(id)}`),
+
+  open: (body: OpenBody) => post("/api/open", body),
 
   updateSettings: (body: SettingsPatch) => patch<Settings>("/api/settings", body),
   refreshHealth: () => post("/api/health/refresh"),

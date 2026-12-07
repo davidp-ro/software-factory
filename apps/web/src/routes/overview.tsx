@@ -2,6 +2,7 @@ import { type Health, type Item, MODES, type Mode, type ReviewPr } from "@sf/sha
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
+import { ItemMenu, ReviewMenu } from "../components/menus";
 import { PageHeader } from "../components/pane";
 import { Lamp, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
@@ -126,30 +127,32 @@ function ItemLine({ item, workspace }: { item: Item; workspace?: string }) {
   const status = ITEM_STATUS[item.status];
   const detail = status.tone === "run" ? item.activity : item.statusReason;
   return (
-    <Link
-      to="/w/$workspaceId/implement/$itemId"
-      params={{ workspaceId: item.workspaceId, itemId: item.id }}
-      className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
-    >
-      <Rail on={item.needsYou > 0} />
-      <span className="font-mono text-xs text-muted">{item.linearKey}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-sm">{itemTitle(item)}</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-2xs">
-          <Lamp tone={status.tone} />
-          <span className={cx("shrink-0", toneText(status.tone))}>{status.label}</span>
-          {detail && <span className="min-w-0 truncate font-mono text-faint">{detail}</span>}
+    <ItemMenu item={item}>
+      <Link
+        to="/w/$workspaceId/implement/$itemId"
+        params={{ workspaceId: item.workspaceId, itemId: item.id }}
+        className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
+      >
+        <Rail on={item.needsYou > 0} />
+        <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm">{itemTitle(item)}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-2xs">
+            <Lamp tone={status.tone} />
+            <span className={cx("shrink-0", toneText(status.tone))}>{status.label}</span>
+            {detail && <span className="min-w-0 truncate font-mono text-faint">{detail}</span>}
+          </span>
         </span>
-      </span>
-      <span className="flex items-center gap-2 text-2xs text-faint">
-        <WorkspaceTag name={workspace} />
-        {item.pr && <span className="font-mono">#{item.pr.number}</span>}
-        <span className="w-16 text-right whitespace-nowrap">{timeAgo(item.updatedAt)}</span>
-        <span className="flex w-5 justify-end">
-          <NeedsYou count={item.needsYou} />
+        <span className="flex items-center gap-2 text-2xs text-faint">
+          <WorkspaceTag name={workspace} />
+          {item.pr && <span className="font-mono">#{item.pr.number}</span>}
+          <span className="w-16 text-right whitespace-nowrap">{timeAgo(item.updatedAt)}</span>
+          <span className="flex w-5 justify-end">
+            <NeedsYou count={item.needsYou} />
+          </span>
         </span>
-      </span>
-    </Link>
+      </Link>
+    </ItemMenu>
   );
 }
 
@@ -168,31 +171,33 @@ function ReviewLine({ pr, workspace }: { pr: ReviewPr; workspace?: string }) {
   const status = round ? REVIEW_STATUS[round.status] : null;
   const tone: Tone = pr.agentRunning ? "run" : (status?.tone ?? "idle");
   return (
-    <Link
-      to="/w/$workspaceId/review/$prId"
-      params={{ workspaceId: pr.workspaceId, prId: pr.id }}
-      className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
-    >
-      <Rail on={pr.needsYou > 0} />
-      <span className="font-mono text-xs text-muted">#{pr.number}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-sm">{pr.title}</span>
-        <span className="flex items-center gap-1.5 text-2xs">
-          <Lamp tone={tone} />
-          <span className={toneText(tone)}>
-            {pr.agentRunning ? "Agent working" : status ? status.label : "Not reviewed yet"}
+    <ReviewMenu pr={pr}>
+      <Link
+        to="/w/$workspaceId/review/$prId"
+        params={{ workspaceId: pr.workspaceId, prId: pr.id }}
+        className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
+      >
+        <Rail on={pr.needsYou > 0} />
+        <span className="font-mono text-xs text-muted">#{pr.number}</span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm">{pr.title}</span>
+          <span className="flex items-center gap-1.5 text-2xs">
+            <Lamp tone={tone} />
+            <span className={toneText(tone)}>
+              {pr.agentRunning ? "Agent working" : status ? status.label : "Not reviewed yet"}
+            </span>
+            {pr.author && <span className="text-faint">by {pr.author}</span>}
           </span>
-          {pr.author && <span className="text-faint">by {pr.author}</span>}
         </span>
-      </span>
-      <span className="flex items-center gap-2 text-2xs text-faint">
-        <WorkspaceTag name={workspace} />
-        {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
-        <span className="flex w-5 justify-end">
-          <NeedsYou count={pr.needsYou} />
+        <span className="flex items-center gap-2 text-2xs text-faint">
+          <WorkspaceTag name={workspace} />
+          {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
+          <span className="flex w-5 justify-end">
+            <NeedsYou count={pr.needsYou} />
+          </span>
         </span>
-      </span>
-    </Link>
+      </Link>
+    </ReviewMenu>
   );
 }
 

@@ -9,6 +9,7 @@ import {
   CreateWorkspaceBody,
   InteractionResponse,
   NewRoundBody,
+  OpenBody,
   SendMessageBody,
   SwitchModeBody,
   UpdateChatBody,
@@ -35,6 +36,7 @@ import {
   switchMode,
   updateItemSettings,
 } from "../items/lifecycle";
+import { openIn } from "../open";
 import {
   addReview,
   dismissReview,
@@ -204,6 +206,11 @@ export function createApp() {
   });
   api.delete("/chats/:id", (c) => {
     archiveChat(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  api.post("/open", async (c) => {
+    await openIn(await body(c, OpenBody));
     return c.json({ ok: true });
   });
 
