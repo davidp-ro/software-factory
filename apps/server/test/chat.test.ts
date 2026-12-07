@@ -152,6 +152,8 @@ describe("starting work from a chat", () => {
     expect(decide("go", impl, { linear: "https://linear.app/x/issue/SK-123/foo" })).toBeUndefined();
     expect(decide("review 3388", reviews, { prs: ["3388", "4000"] })).toBeUndefined();
     expect(decide("review 33880", reviews, { prs: ["3388"] })).toBeUndefined();
+    expect(decide("work on SK-123", impl, { linear: "SK-12" })).toBeUndefined();
+    expect(decide("work on XSK-123", impl, { linear: "SK-123" })).toBeUndefined();
     expect(decide("review", reviews, { prs: [] })).toBeUndefined();
     expect(decide("work on SK-123", impl, { linear: "SK-123", baseBranch: "release" })).toBeUndefined();
   });
