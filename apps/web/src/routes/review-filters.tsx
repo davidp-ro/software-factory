@@ -190,8 +190,8 @@ export function ReviewToolbar({
   const filtered = isFiltered(view, query);
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-line px-3 py-2">
-      <div className="flex items-center gap-1.5">
-        <div className="relative min-w-0 flex-1">
+      <div className="grid grid-cols-3 gap-1.5">
+        <div className="relative col-span-2 min-w-0">
           <Search
             size={12}
             className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-faint"
@@ -209,7 +209,7 @@ export function ReviewToolbar({
             placeholder="Search PRs  ( / )"
             title="Matches the number, title, author or branch"
             aria-label="Search pull requests"
-            className="pr-6 pl-6"
+            className="h-6 pr-6 pl-6"
           />
           {query && (
             <button
@@ -228,17 +228,15 @@ export function ReviewToolbar({
           value={view.sort}
           onChange={(v) => update({ sort: v as SortKey })}
           options={SORT_OPTIONS}
-          className="w-[104px] shrink-0"
+          className="w-full"
         />
-      </div>
-      <div className="flex items-center gap-1.5">
         <Select
           size="xs"
           ariaLabel="Review status"
           value={view.status}
           onChange={(v) => update({ status: v as StatusFilter })}
           options={STATUS_OPTIONS}
-          className="min-w-0 flex-1"
+          className="w-full"
         />
         <Select
           size="xs"
@@ -246,7 +244,7 @@ export function ReviewToolbar({
           value={view.source}
           onChange={(v) => update({ source: v as SourceFilter })}
           options={SOURCE_OPTIONS}
-          className="min-w-0 flex-1"
+          className="w-full"
         />
         <Select
           size="xs"
@@ -254,7 +252,7 @@ export function ReviewToolbar({
           value={view.state}
           onChange={(v) => update({ state: v as StateFilter })}
           options={STATE_OPTIONS}
-          className="min-w-0 flex-1"
+          className="w-full"
         />
       </div>
       {filtered && (
