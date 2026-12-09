@@ -24,6 +24,7 @@ import {
   type SessionRow,
   supervisor,
 } from "../agents/supervisor";
+import { voiceError } from "../agents/voice";
 import { config } from "../config";
 import { db } from "../db";
 import { git, runScript } from "../exec";
@@ -50,6 +51,7 @@ import {
   updatePr,
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
+import { prDescriptionTool, withLinearFooter } from "./pr-description";
 import {
   copyGlobs,
   createWorktree,
@@ -101,7 +103,11 @@ registerRole("build", {
     const ws = item ? getWorkspace(item.workspace_id) : null;
     return {
       systemPrompt: { type: "preset", preset: "claude_code", append: BUILD_CONTRACT },
-      allowedTools: ["mcp__factory__open_pr", ...(ws?.allowRules ?? [])],
+      allowedTools: [
+        "mcp__factory__open_pr",
+        "mcp__factory__update_pr_description",
+        ...(ws?.allowRules ?? []),
+      ],
       mcpServers: { factory: buildTools(session) },
     };
   },
@@ -127,6 +133,8 @@ function buildTools(session: SessionRow) {
         async ({ title, body }) => {
           const item = sessionItem(session);
           if (!item?.worktree_path || !item.branch) return text("Error: this session has no item worktree.");
+          const voice = voiceError(title, body);
+          if (voice) return { ...text(voice), isError: true };
           try {
             const pr = await openPr(item, title, body);
             return text(
@@ -137,6 +145,7 @@ function buildTools(session: SessionRow) {
           }
         },
       ),
+      prDescriptionTool(() => sessionItem(session)),
     ],
   });
 }
@@ -157,9 +166,15 @@ async function openPr(item: ItemRow, title: string, body: string) {
     number = existing.number;
     if (existing.isDraft) await markReady(repo, number);
   } else {
-    const fullBody = `${body.trim()}\n\n${item.linear_url ? `Linear: ${item.linear_url}` : `Linear: ${item.linear_key}`}`;
     number = (
-      await createPr({ cwd: path, repo, base: item.base_branch, head: branch, title, body: fullBody })
+      await createPr({
+        cwd: path,
+        repo,
+        base: item.base_branch,
+        head: branch,
+        title,
+        body: withLinearFooter(item, body),
+      })
     ).number;
   }
   return onPrOpened(item.id, number);

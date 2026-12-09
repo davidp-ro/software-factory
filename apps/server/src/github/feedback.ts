@@ -272,7 +272,7 @@ ${e.body} Merge \`origin/${ctx.base}\` into \`${ctx.branch}\` (do not rebase), r
 
 ${lines.join("\n\n")}
 
-Handle every entry: implement what is relevant, push, reply to each review thread entry with \`pr_reply_thread\` (resolve the ones you fixed), then call \`pr_post_overview\` once with the outcome of each id (${entries.map((e) => e.ref).join(", ")}).`;
+Handle every entry: implement what is relevant, push, update the PR description with \`update_pr_description\` if it needs to change, reply to each review thread entry with \`pr_reply_thread\` (resolve the ones you fixed), then call \`pr_post_overview\` once with the outcome of each id (${entries.map((e) => e.ref).join(", ")}).`;
 }
 
 function quote(body: string) {

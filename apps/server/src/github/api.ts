@@ -330,6 +330,14 @@ export async function resolveThread(threadId: string) {
   );
 }
 
+export async function updatePrText(prNodeId: string, text: { title?: string; body: string }) {
+  const data = await ghGraphql<{ updatePullRequest: { pullRequest: { url: string } } }>(
+    `mutation($input: UpdatePullRequestInput!) { updatePullRequest(input: $input) { pullRequest { url } } }`,
+    { input: { pullRequestId: prNodeId, body: text.body, ...(text.title ? { title: text.title } : {}) } },
+  );
+  return data.updatePullRequest.pullRequest;
+}
+
 export async function addComment(subjectId: string, body: string) {
   const data = await ghGraphql<{ addComment: { commentEdge: { node: { id: string; url: string } } } }>(
     `mutation($s: ID!, $b: String!) { addComment(input: { subjectId: $s, body: $b }) { commentEdge { node { id url } } } }`,

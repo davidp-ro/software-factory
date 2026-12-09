@@ -23,6 +23,7 @@ import { registerInteractionHandler } from "../agents/interactions";
 import { getHealth } from "../agents/limits";
 import { REVIEW_CONTRACT } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
+import { firstPerson } from "../agents/voice";
 import { config } from "../config";
 import { db, tx } from "../db";
 import { git } from "../exec";
@@ -332,6 +333,12 @@ async function proposeReview(
       `New commits were pushed since this round (reviewed ${round.headSha.slice(0, 7)}, now ${pr.head_sha.slice(0, 7)}); comments stay pinned to the reviewed commit`,
     );
   }
+
+  const voice = firstPerson([body, ...comments.map((c) => c.body)].join("\n\n"));
+  if (voice.length)
+    warnings.push(
+      `Reads as you speaking (${voice.map((w) => `"${w}"`).join(", ")}); ask for a neutral rewording if needed`,
+    );
 
   const draft: ReviewDraft = { event, body, comments, commitSha: round.headSha, warnings };
   const thread = reviewThread(prId);

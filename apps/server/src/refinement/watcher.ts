@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isRateLimited } from "../agents/limits";
 import { REFINEMENT_CONTRACT } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
+import { voiceError } from "../agents/voice";
 import { db, tx } from "../db";
 import { git } from "../exec";
 import { addComment, type PrSnapshot, replyToThread, resolveThread } from "../github/api";
@@ -20,6 +21,7 @@ import {
   marker,
 } from "../github/feedback";
 import { pollItemPrSoon } from "../github/poller";
+import { prDescriptionTool } from "../items/pr-description";
 import { notify, threadPath } from "../notify";
 import {
   getItemRow,
@@ -82,7 +84,7 @@ const guardHook: HookCallback = async (input) => {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason:
-          "Post to GitHub only through the factory tools (pr_reply_thread, pr_post_overview).",
+          "Post to GitHub only through the factory tools (pr_reply_thread, pr_post_overview, update_pr_description).",
       },
     };
   }
@@ -108,6 +110,7 @@ registerRole("refinement", {
       allowedTools: [
         "mcp__factory__pr_reply_thread",
         "mcp__factory__pr_post_overview",
+        "mcp__factory__update_pr_description",
         ...(ws?.allowRules ?? []),
       ],
       mcpServers: { factory: refinementTools(session) },
@@ -169,6 +172,8 @@ function refinementTools(session: SessionRow) {
             .prepare("SELECT 1 FROM gh_feedback WHERE pr_id = ? AND thread_id = ? LIMIT 1")
             .get(item.pr_id, threadId);
           if (!known) return text(`Error: thread ${threadId} is not a known review thread on this PR.`, true);
+          const voice = voiceError(body);
+          if (voice) return text(voice, true);
           const batch = currentBatch(item.pr_id);
           const key = `${batch?.id ?? "manual"}:${threadId}:reply`;
           const prior = db.prepare("SELECT url FROM gh_outbound WHERE idempotency_key = ?").get(key) as
@@ -214,6 +219,8 @@ function refinementTools(session: SessionRow) {
             | undefined;
           if (prior) return text(`Overview already posted for this batch: ${prior.url}`);
           if (!pr.node_id) return text("Error: PR node id unknown.", true);
+          const voice = voiceError(body);
+          if (voice) return text(voice, true);
           try {
             const comment = await addComment(pr.node_id, `${body.trim()}${marker(item.id)}`);
             recordOutbound(pr.id, "overview", null, key, comment);
@@ -237,6 +244,7 @@ function refinementTools(session: SessionRow) {
           }
         },
       ),
+      prDescriptionTool(() => itemFor(session)),
     ],
   });
 }
