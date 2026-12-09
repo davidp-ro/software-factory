@@ -10,6 +10,7 @@ import {
   InteractionResponse,
   NewRoundBody,
   OpenBody,
+  RequestReviewBody,
   SendMessageBody,
   SwitchModeBody,
   UpdateChatBody,
@@ -36,6 +37,7 @@ import {
   switchMode,
   updateItemSettings,
 } from "../items/lifecycle";
+import { requestReview } from "../items/reviewers";
 import { openIn } from "../open";
 import {
   addReview,
@@ -50,6 +52,7 @@ import {
   BadRequest,
   getChat,
   getItem,
+  getItemRow,
   getReview,
   getSettings,
   lastSeq,
@@ -159,6 +162,12 @@ export function createApp() {
   api.post("/items/:id/archive", async (c) => {
     await archiveItem(c.req.param("id"));
     return c.json({ ok: true });
+  });
+
+  api.post("/items/:id/request-review", async (c) => {
+    const { reviewers } = await body(c, RequestReviewBody);
+    const asked = await requestReview(getItemRow(c.req.param("id")), reviewers);
+    return c.json({ reviewers: asked });
   });
 
   // interactions

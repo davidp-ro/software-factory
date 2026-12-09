@@ -8,6 +8,7 @@ import { ThreadView } from "../components/chat/thread-view";
 import { Markdown } from "../components/markdown";
 import { ArchiveItemDialog, ItemMenu } from "../components/menus";
 import { ModelEffort } from "../components/model-effort";
+import { PrReviewers } from "../components/reviewers";
 import { Chip, EmptyState, ExtLink, Lamp, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { copyText } from "../components/ui/context-menu";
@@ -103,6 +104,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
           <ItemModelEffort item={item} />
           <div className="flex min-w-0 flex-1 items-center justify-end gap-4 text-2xs text-muted">
             {item.pr && <PrBadge pr={item.pr} />}
+            <PrReviewers item={item} />
             {item.worktreePath && <WorktreePath path={item.worktreePath} branch={item.branch} />}
             <span className="shrink-0 font-mono" title="Total cost so far">
               {formatCost(item.costUsd)}
@@ -219,9 +221,9 @@ function WorktreePath({ path, branch }: { path: string; branch: string | null })
       type="button"
       onClick={copy}
       title={branch ? `${path}\nBranch ${branch}` : path}
-      className="group flex min-w-0 items-center gap-1 font-mono hover:text-fg"
+      className="group flex min-w-0 items-center gap-1 overflow-hidden font-mono hover:text-fg"
     >
-      <span className="truncate [direction:rtl]">
+      <span className="min-w-0 truncate [direction:rtl]">
         <bdi>{path}</bdi>
       </span>
       <Copy size={11} className="shrink-0 opacity-50 group-hover:opacity-100" />

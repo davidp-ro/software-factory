@@ -14,6 +14,7 @@ import type {
   ItemStatus,
   Mode,
   PrepContext,
+  PrReviewer,
   PrSummary,
   ReviewDecision,
   ReviewDraft,
@@ -46,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   poll: { inboxSec: 120, prHotSec: 30, prWarmSec: 60, prColdSec: 300 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 1200 },
   guards: { maxAgentRepliesPerThread: 2, maxBotOnlyBatches: 5, maxSameCheckFailures: 3 },
+  rerequestReviews: true,
   bots: {
     actionable: [
       "coderabbitai[bot]",
@@ -321,6 +323,7 @@ export type PrRow = {
   last_reviewed_sha: string | null;
   review_session_id: string | null;
   dismissed_at: string | null;
+  reviewers_json: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -356,6 +359,7 @@ export function prSummary(id: string): PrSummary | null {
     checksState: r.checks_state,
     mergeState: r.merge_state,
     reviewDecision: r.review_decision,
+    reviewers: parseJson<PrReviewer[]>(r.reviewers_json, []),
   };
 }
 

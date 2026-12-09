@@ -8,6 +8,7 @@ import type {
   Item,
   ModelOption,
   PrepContext,
+  PrReviewer,
   ReviewPr,
   ReviewRound,
   Settings,
@@ -63,6 +64,7 @@ export const settings: Settings = {
   poll: { inboxSec: 120, prHotSec: 60, prWarmSec: 300, prColdSec: 1800 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 900 },
   guards: { maxAgentRepliesPerThread: 6, maxBotOnlyBatches: 3, maxSameCheckFailures: 3 },
+  rerequestReviews: true,
   bots: {
     actionable: ["coderabbitai[bot]", "github-advanced-security[bot]"],
     ignored: ["vercel[bot]", "codecov[bot]"],
@@ -225,6 +227,10 @@ function pr(number: number, checksState: string | null, state: "OPEN" | "MERGED"
     checksState,
     mergeState: "CLEAN",
     reviewDecision: null,
+    reviewers: [
+      { login: "maya-k", state: "CHANGES_REQUESTED", requested: false },
+      { login: "jonas", state: "APPROVED", requested: false },
+    ] as PrReviewer[],
   };
 }
 

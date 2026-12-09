@@ -594,6 +594,19 @@ const routes: [Method, RegExp, Handler][] = [
     /^\/api\/items\/([^/]+)\/archive$/,
     ([id]) => patchItem(id!, { archivedAt: now(), status: "idle", activity: null, needsYou: 0 }),
   ],
+  [
+    "POST",
+    /^\/api\/items\/([^/]+)\/request-review$/,
+    ([id], body: { reviewers: string[] }) => {
+      const item = findItem(id!);
+      if (!item.pr) throw new ApiError("This item has no PR yet.", 400);
+      const reviewers = item.pr.reviewers.map((r) =>
+        body.reviewers.includes(r.login) ? { ...r, requested: true } : r,
+      );
+      patchItem(item.id, { pr: { ...item.pr, reviewers } });
+      return { reviewers: body.reviewers };
+    },
+  ],
   ["POST", /^\/api\/interactions\/([^/]+)\/respond$/, ([id], body) => respond(id!, body)],
   [
     "POST",

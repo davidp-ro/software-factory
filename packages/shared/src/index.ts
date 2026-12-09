@@ -66,6 +66,15 @@ export interface PrepContext {
   openQuestions: string[];
 }
 
+/** Someone reviewing a PR the factory opened. */
+export interface PrReviewer {
+  login: string;
+  /** Their latest review, or null when they haven't reviewed yet. */
+  state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED" | null;
+  /** A review is currently requested from them. */
+  requested: boolean;
+}
+
 export interface PrSummary {
   id: string;
   number: number;
@@ -77,6 +86,7 @@ export interface PrSummary {
   checksState: string | null;
   mergeState: string | null;
   reviewDecision: string | null;
+  reviewers: PrReviewer[];
 }
 
 export interface Item {
@@ -432,6 +442,8 @@ export interface Settings {
   batch: { quietSec: number; capSec: number; checksWaitCapSec: number };
   guards: { maxAgentRepliesPerThread: number; maxBotOnlyBatches: number; maxSameCheckFailures: number };
   bots: { actionable: string[]; ignored: string[] };
+  /** After refinement addresses someone's feedback, ask them to review again. */
+  rerequestReviews: boolean;
   notifications: boolean;
   publicUrl: string;
   appearance: Appearance;
@@ -508,6 +520,14 @@ export const OpenBody = z.object({
   file: z.string().min(1).optional(),
   line: z.number().int().positive().optional(),
 });
+export const RequestReviewBody = z.object({
+  reviewers: z
+    .array(z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, "Not a GitHub login"))
+    .min(1)
+    .max(15),
+});
+export type RequestReviewBody = z.infer<typeof RequestReviewBody>;
+
 export const UpdateSettingsBody = z.record(z.string(), z.unknown());
 
 export type CreateWorkspaceBody = z.infer<typeof CreateWorkspaceBody>;
@@ -538,6 +558,7 @@ export const API_ROUTES = {
   itemStop: "POST /api/items/:id/stop",
   itemRetry: "POST /api/items/:id/retry",
   itemArchive: "POST /api/items/:id/archive",
+  itemRequestReview: "POST /api/items/:id/request-review",
   respond: "POST /api/interactions/:id/respond",
   addReview: "POST /api/reviews",
   reviewDetail: "GET /api/reviews/:id",

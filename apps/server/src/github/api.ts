@@ -211,6 +211,8 @@ export interface PrSnapshot {
   reviewDecision: string | null;
   reviewThreads: { nodes: SnapshotThread[] };
   reviews: { nodes: SnapshotReview[] };
+  latestReviews: { nodes: { state: string; author: { __typename: string; login: string } | null }[] };
+  reviewRequests: { nodes: { requestedReviewer: { __typename: string; login?: string } | null }[] };
   comments: { nodes: (SnapshotComment & { isMinimized: boolean })[] };
   commits: {
     nodes: {
@@ -237,6 +239,8 @@ const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
       reviews(last: 50) {
         nodes { id state body submittedAt url authorAssociation author { __typename login } }
       }
+      latestReviews(first: 50) { nodes { state author { __typename login } } }
+      reviewRequests(first: 50) { nodes { requestedReviewer { __typename ... on User { login } } } }
       comments(last: 100) {
         nodes { id body createdAt publishedAt lastEditedAt url isMinimized authorAssociation author { __typename login } }
       }
@@ -307,6 +311,23 @@ export async function findPrForBranch(repo: RepoRef, branch: string) {
     "number,url,state,isDraft",
   ]);
   return list.find((p) => p.state === "OPEN") ?? list[0] ?? null;
+}
+
+/** Asks these users to review the PR; for someone who already reviewed, this re-requests it. */
+export async function requestReviewers(repo: RepoRef, number: number, logins: string[]) {
+  await gh(
+    [
+      "api",
+      "-X",
+      "POST",
+      `repos/${repo.owner}/${repo.name}/pulls/${number}/requested_reviewers`,
+      "--input",
+      "-",
+    ],
+    {
+      input: JSON.stringify({ reviewers: logins }),
+    },
+  );
 }
 
 export async function markReady(repo: RepoRef, number: number) {

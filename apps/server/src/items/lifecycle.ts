@@ -52,6 +52,7 @@ import {
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { prDescriptionTool, withLinearFooter } from "./pr-description";
+import { REQUEST_REVIEW_TOOL, requestReviewPolicy, requestReviewTool } from "./reviewers";
 import {
   copyGlobs,
   createWorktree,
@@ -111,6 +112,8 @@ registerRole("build", {
       mcpServers: { factory: buildTools(session) },
     };
   },
+  policy: (session, toolName, input) =>
+    toolName === REQUEST_REVIEW_TOOL ? requestReviewPolicy(sessionItem(session), input) : null,
 });
 
 function buildTools(session: SessionRow) {
@@ -146,6 +149,7 @@ function buildTools(session: SessionRow) {
         },
       ),
       prDescriptionTool(() => sessionItem(session)),
+      requestReviewTool(() => sessionItem(session)),
     ],
   });
 }

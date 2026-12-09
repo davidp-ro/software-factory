@@ -61,6 +61,8 @@ export const api = {
   stopItem: (id: string) => post(`/api/items/${enc(id)}/stop`),
   retryItem: (id: string) => post(`/api/items/${enc(id)}/retry`),
   archiveItem: (id: string) => post(`/api/items/${enc(id)}/archive`),
+  requestReview: (id: string, reviewers: string[]) =>
+    post<{ reviewers: string[] }>(`/api/items/${enc(id)}/request-review`, { reviewers }),
 
   respond: (id: string, body: InteractionResponse) => post(`/api/interactions/${enc(id)}/respond`, body),
 

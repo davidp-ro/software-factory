@@ -33,6 +33,7 @@ import {
   reviewInbox,
   sameLogin,
 } from "./api";
+import { reviewersOf } from "./reviewers";
 
 const repoOf = (ws: Workspace): RepoRef => ({ owner: ws.ghOwner, name: ws.ghRepo });
 
@@ -220,6 +221,7 @@ async function pollItemPr(prId: string) {
       base_ref: snap.baseRefName,
       merge_state: snap.mergeStateStatus,
       review_decision: snap.reviewDecision,
+      reviewers_json: JSON.stringify(reviewersOf(snap, getHealth().gh.login)),
       checks_state: commit?.statusCheckRollup?.state ?? null,
       ...(headChanged ? { last_activity_at: now() } : {}),
     });

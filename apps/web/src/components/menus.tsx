@@ -13,12 +13,14 @@ import {
   Square,
   SquareTerminal,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { toastError, useAction } from "../lib/queries";
 import { RUNNING_ITEM_STATUSES } from "../lib/status";
+import { requestReview } from "./reviewers";
 import { Button } from "./ui/button";
 import { ContextMenu, copyText, type MenuEntry } from "./ui/context-menu";
 import { Dialog } from "./ui/dialog";
@@ -115,6 +117,16 @@ export function ItemMenu({ item, children }: { item: Item; children: ReactElemen
     copy("Copy branch name", item.branch, "branch name"),
     copy("Copy worktree path", item.worktreePath, "worktree path"),
     item.pr && copy("Copy PR link", item.pr.url, "PR link"),
+    "-",
+    ...(item.pr?.state === "OPEN"
+      ? item.pr.reviewers
+          .filter((r) => !r.requested)
+          .map((r) => ({
+            label: `Re-request review from @${r.login}`,
+            icon: <UserCheck size={13} />,
+            onSelect: () => requestReview(item.id, [r.login]),
+          }))
+      : []),
     "-",
     RUNNING_ITEM_STATUSES.includes(item.status) && {
       label: "Stop agent",

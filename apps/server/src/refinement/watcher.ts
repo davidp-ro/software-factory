@@ -22,6 +22,12 @@ import {
 } from "../github/feedback";
 import { pollItemPrSoon } from "../github/poller";
 import { prDescriptionTool } from "../items/pr-description";
+import {
+  REQUEST_REVIEW_TOOL,
+  requestReviewPolicy,
+  requestReviewTool,
+  rerequestAfterBatch,
+} from "../items/reviewers";
 import { notify, threadPath } from "../notify";
 import {
   getItemRow,
@@ -117,6 +123,8 @@ registerRole("refinement", {
       hooks: { PreToolUse: [{ matcher: "Bash|Edit|Write|MultiEdit", hooks: [guardHook] }] },
     };
   },
+  policy: (session, toolName, input) =>
+    toolName === REQUEST_REVIEW_TOOL ? requestReviewPolicy(itemFor(session), input) : null,
 });
 
 function itemFor(session: SessionRow): ItemRow | null {
@@ -236,8 +244,10 @@ function refinementTools(session: SessionRow) {
                 row.id,
               );
             }
-            if (batch)
+            if (batch) {
               db.prepare("UPDATE gh_batches SET overview_url = ? WHERE id = ?").run(comment.url, batch.id);
+              void rerequestAfterBatch(getItemRow(item.id), batch.id);
+            }
             return text(`Posted ${comment.url}. This batch is complete.`);
           } catch (err) {
             return text(`Error: ${errorMessage(err)}`, true);
@@ -245,6 +255,7 @@ function refinementTools(session: SessionRow) {
         },
       ),
       prDescriptionTool(() => itemFor(session)),
+      requestReviewTool(() => itemFor(session)),
     ],
   });
 }

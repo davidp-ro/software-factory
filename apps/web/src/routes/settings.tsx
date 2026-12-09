@@ -156,6 +156,19 @@ export function SettingsPage() {
             </div>
           </Row>
           <Row
+            title="Re-request reviews"
+            description="After refinement addresses someone's feedback, ask them to review again. People who already approved, or still have a review requested, are left alone."
+          >
+            <div className="flex items-center gap-2.5">
+              <Switch
+                checked={draft.rerequestReviews}
+                onChange={(v) => set("rerequestReviews", v)}
+                label="Re-request reviews"
+              />
+              <span className="text-xs">{draft.rerequestReviews ? "On" : "Off"}</span>
+            </div>
+          </Row>
+          <Row
             title="Bots"
             description="Which bot comments the refinement agent acts on, and which it ignores."
           >

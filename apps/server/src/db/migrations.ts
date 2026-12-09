@@ -236,4 +236,7 @@ export const migrations: string[] = [
   );
   CREATE INDEX chats_workspace ON chats(workspace_id, updated_at);
   `,
+  /* sql */ `
+  ALTER TABLE prs ADD COLUMN reviewers_json TEXT;
+  `,
 ];
