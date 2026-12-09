@@ -17,7 +17,7 @@ export interface ReviewView {
   sort: SortKey;
 }
 
-const DEFAULT_VIEW: ReviewView = { status: "all", source: "all", state: "all", sort: "number" };
+const DEFAULT_VIEW: ReviewView = { status: "all", source: "all", state: "open", sort: "number" };
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "Any status" },
@@ -52,7 +52,7 @@ const IN_PROGRESS: ReviewStatus[] = [
   "posting",
 ];
 
-const VIEW_KEY = "sf.review.view";
+const VIEW_KEY = "sf.review.view.v2";
 
 function isOption<T extends string>(options: { value: T }[], v: unknown): v is T {
   return options.some((o) => o.value === v);
