@@ -21,17 +21,21 @@ export function PageHeader({
 export function ListPane({
   title,
   action,
+  toolbar,
   children,
   footer,
 }: {
   title: ReactNode;
   action?: ReactNode;
+  /** Fixed above the scrolling list, e.g. search and filters. */
+  toolbar?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }) {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-r border-line bg-panel/60">
       <PageHeader title={title}>{action}</PageHeader>
+      {toolbar}
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       {footer}
     </aside>

@@ -11,19 +11,9 @@ import { useListKeys } from "../lib/keys";
 import { useReviews } from "../lib/queries";
 import { REVIEW_STATUS } from "../lib/status";
 import { AddPrDialog } from "./add-pr-dialog";
+import { applyView, CLEARED, ReviewToolbar, useReviewView } from "./review-filters";
 
 const SOURCE_LABEL: Record<ReviewPr["source"], string> = { user: "you", team: "team", manual: "added" };
-
-function sortReviews(list: ReviewPr[]): ReviewPr[] {
-  return list
-    .slice()
-    .sort(
-      (a, b) =>
-        b.needsYou - a.needsYou ||
-        Number(b.agentRunning) - Number(a.agentRunning) ||
-        (b.updatedAtGh ?? b.createdAt).localeCompare(a.updatedAtGh ?? a.createdAt),
-    );
-}
 
 export function ReviewLayout() {
   const { workspaceId } = useParams({ from: "/w/$workspaceId/review" });
@@ -35,14 +25,10 @@ export function ReviewLayout() {
   const { prId } = useParams({ strict: false });
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
+  const { view, update } = useReviewView();
+  const [query, setQuery] = useState("");
 
-  const { open, closed } = useMemo(
-    () => ({
-      open: sortReviews(reviews.filter((r) => r.state === "OPEN")),
-      closed: sortReviews(reviews.filter((r) => r.state !== "OPEN")),
-    }),
-    [reviews],
-  );
+  const { open, closed } = useMemo(() => applyView(reviews, view, query), [reviews, view, query]);
   const ids = useMemo(() => [...open, ...closed].map((r) => r.id), [open, closed]);
   const select = useCallback(
     (id: string) => void navigate({ to: "/w/$workspaceId/review/$prId", params: { workspaceId, prId: id } }),
@@ -60,17 +46,43 @@ export function ReviewLayout() {
             <Plus size={13} /> Add PR
           </Button>
         }
+        toolbar={
+          reviews.length > 0 && (
+            <ReviewToolbar
+              view={view}
+              update={update}
+              query={query}
+              setQuery={setQuery}
+              shown={ids.length}
+              total={reviews.length}
+            />
+          )
+        }
       >
         {reviews.length === 0 ? (
           <EmptyState title="Nothing to review">
             PRs where you or your team are requested show up here. Add any other PR by number or URL.
           </EmptyState>
+        ) : ids.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-xs text-muted">
+            No pull requests match.
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setQuery("");
+                update(CLEARED);
+              }}
+            >
+              Clear filters
+            </Button>
+          </div>
         ) : (
           <>
             {open.map((r) => (
               <ReviewRow key={r.id} pr={r} selected={r.id === prId} />
             ))}
-            {closed.length > 0 && <ListGroupLabel>Merged or closed</ListGroupLabel>}
+            {closed.length > 0 && open.length > 0 && <ListGroupLabel>Merged or closed</ListGroupLabel>}
             {closed.map((r) => (
               <ReviewRow key={r.id} pr={r} selected={r.id === prId} />
             ))}
@@ -117,7 +129,7 @@ function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
           </span>
         </div>
         <div className="line-clamp-2 text-sm leading-5">{pr.title}</div>
-        <div className="flex items-center gap-1.5 text-2xs text-muted">
+        <div className="flex min-w-0 items-center gap-1.5 text-2xs whitespace-nowrap text-muted">
           {pr.agentRunning ? (
             <>
               <Lamp tone="run" /> <span className="text-run">Agent working</span>
@@ -125,7 +137,7 @@ function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
           ) : status ? (
             <>
               <Lamp tone={status.tone} />
-              <span>
+              <span className="shrink-0">
                 Round {round?.roundNo}: {status.label}
               </span>
             </>
@@ -134,13 +146,15 @@ function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
               <Lamp tone="idle" /> <span>Not reviewed</span>
             </>
           )}
-          <span className="ml-auto flex shrink-0 items-center gap-2 text-faint">
+          <span className="ml-auto flex min-w-0 items-center gap-2 overflow-hidden text-faint">
             {pr.isDraft && <span>draft</span>}
             {!pr.requestActive && pr.source !== "manual" && (
-              <span title="The review request was withdrawn">request withdrawn</span>
+              <span className="truncate" title="The review request was withdrawn">
+                withdrawn
+              </span>
             )}
-            {pr.author && <span>{pr.author}</span>}
-            <span>{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
+            {pr.author && <span className="truncate">{pr.author}</span>}
+            <span className="shrink-0">{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
           </span>
         </div>
       </Link>
