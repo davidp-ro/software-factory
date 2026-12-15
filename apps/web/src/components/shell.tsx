@@ -1,4 +1,4 @@
-import type { Workspace } from "@sf/shared";
+import type { UsageWindow, Workspace } from "@sf/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRight, GitPullRequest, Hammer, LayoutGrid, MessageSquare, Settings } from "lucide-react";
@@ -309,7 +309,10 @@ function NavLink({
 function SidebarHealth() {
   const health = useHealth();
   const connected = useConnected();
-  const fiveHour = health.usage.windows.find((w) => w.key === "five_hour") ?? health.usage.windows[0];
+  const tightest = health.usage.windows.reduce<UsageWindow | undefined>(
+    (a, w) => (!a || (w.utilization ?? 0) > (a.utilization ?? 0) ? w : a),
+    undefined,
+  );
   const { agents } = health;
   return (
     <Link
@@ -332,7 +335,7 @@ function SidebarHealth() {
           <span className="font-mono text-fg">{agents.queued}</span> queued
         </span>
       </div>
-      {fiveHour && <UsageBar window={fiveHour} compact />}
+      {tightest && <UsageBar window={tightest} compact />}
       {health.rateLimit.status === "rejected" && <span className="text-err">Usage limit reached</span>}
     </Link>
   );

@@ -124,7 +124,9 @@ agentEvents.on("rate_limit", (info: any) => {
   if (info.status === "rejected" && prev !== "rejected") {
     notify(
       "Usage limit reached",
-      resetsAt ? `Agents paused until ${new Date(resetsAt).toLocaleTimeString()}` : "Agents paused",
+      resetsAt
+        ? `Agents paused until ${new Date(resetsAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
+        : "Agents paused",
     );
     if (resumeTimer) clearTimeout(resumeTimer);
     const delay = resetsAt

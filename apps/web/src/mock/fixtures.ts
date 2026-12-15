@@ -77,16 +77,14 @@ export const settings: Settings = {
 export const health: Health = {
   usage: {
     windows: [
-      { key: "five_hour", label: "5-hour", utilization: 62, resetsAt: ahead(100) },
-      { key: "seven_day", label: "Weekly, all models", utilization: 38, resetsAt: ahead(60 * 76) },
-      { key: "seven_day_opus", label: "Weekly, Opus", utilization: 71, resetsAt: ahead(60 * 76) },
-      { key: "seven_day_sonnet", label: "Weekly, Sonnet", utilization: 12, resetsAt: ahead(60 * 76) },
+      { key: "seven_day", label: "Weekly", utilization: 78, resetsAt: ahead(60 * 76) },
+      { key: "model:Fable", label: "Weekly (Fable)", utilization: 41, resetsAt: ahead(60 * 76) },
     ],
-    subscription: "Max",
+    subscription: "Ultra",
     fetchedAt: ago(2),
     error: null,
   },
-  rateLimit: { status: "allowed_warning", resetsAt: ahead(100), window: "5-hour" },
+  rateLimit: { status: "allowed_warning", resetsAt: ahead(60 * 76), window: "seven_day" },
   signIn: {
     method: "claude.ai",
     endsAt: "2026-12-29T09:00:00.000Z",
@@ -343,7 +341,7 @@ export const items: Item[] = [
     title: "Write a plan for SSO domain verification",
     mode: "planning",
     status: "paused",
-    statusReason: "Background work paused: 5-hour usage is above 85%.",
+    statusReason: "Background work paused: weekly usage is above 85%.",
     costUsd: 0.4,
     updatedAt: ago(70),
   }),

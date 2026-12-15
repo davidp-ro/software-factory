@@ -1,4 +1,4 @@
-import { type Health, type Item, MODES, type Mode, type ReviewPr } from "@sf/shared";
+import { type Health, type Item, MODES, type Mode, type ReviewPr, type UsageWindow } from "@sf/shared";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -223,7 +223,7 @@ function HealthColumn() {
           </Button>
         </div>
         <div className="flex flex-col gap-3.5 rounded-md border border-line bg-panel p-3">
-          <RateLimit rateLimit={health.rateLimit} />
+          <RateLimit rateLimit={health.rateLimit} windows={usage.windows} />
           {usage.windows.map((w) => (
             <UsageBar key={w.key} window={w} />
           ))}
@@ -254,9 +254,10 @@ function HealthColumn() {
   );
 }
 
-function RateLimit({ rateLimit }: { rateLimit: Health["rateLimit"] }) {
+function RateLimit({ rateLimit, windows }: { rateLimit: Health["rateLimit"]; windows: UsageWindow[] }) {
   if (rateLimit.status === "allowed") return null;
   const rejected = rateLimit.status === "rejected";
+  const window = windows.find((w) => w.key === rateLimit.window)?.label ?? rateLimit.window;
   return (
     <div
       className={cx(
@@ -265,7 +266,7 @@ function RateLimit({ rateLimit }: { rateLimit: Health["rateLimit"] }) {
       )}
     >
       {rejected ? "Usage limit reached" : "Close to the usage limit"}
-      {rateLimit.window && <span className="opacity-80"> ({rateLimit.window})</span>}
+      {window && <span className="opacity-80"> ({window})</span>}
       {rateLimit.resetsAt && <span className="opacity-80">, resets {timeUntil(rateLimit.resetsAt)}</span>}
     </div>
   );
