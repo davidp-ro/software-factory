@@ -56,7 +56,7 @@ export interface InboxPr {
 
 const PR_FIELDS = `id number title url isDraft updatedAt state reviewDecision author { login } headRefName headRefOid baseRefName`;
 
-/** Search strings for PRs awaiting David's review. His own PRs never count, even via a team request. */
+/** Search strings for PRs awaiting the user's review. Their own PRs never count, even via a team request. */
 export function inboxQueries(repo: RepoRef, teamSlug: string | null) {
   const base = `repo:${repo.owner}/${repo.name} is:pr is:open draft:false -author:@me`;
   return {
@@ -68,7 +68,7 @@ export function inboxQueries(repo: RepoRef, teamSlug: string | null) {
 export const sameLogin = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** Inbox results in priority order (personal requests first), deduplicated, without David's own PRs. */
+/** Inbox results in priority order (personal requests first), deduplicated, without the user's own PRs. */
 export function inboxEntries(
   inbox: { user: InboxPr[]; team: InboxPr[] },
   viewer: string | null,

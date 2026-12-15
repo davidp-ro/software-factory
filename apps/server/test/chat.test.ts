@@ -137,7 +137,7 @@ describe("starting work from a chat", () => {
   const impl = "mcp__factory__start_implementation";
   const reviews = "mcp__factory__start_reviews";
 
-  it("starts work David named himself", () => {
+  it("starts work the user named themselves", () => {
     expect(decide("work on sk-123 please", impl, { linear: "SK-123" })).toBe("allow");
     expect(decide("work on SK-123", impl, { linear: "https://linear.app/x/issue/SK-123/foo" })).toBe("allow");
     expect(decide("review 3388 and #3390", reviews, { prs: ["3388", "3390"] })).toBe("allow");
@@ -189,7 +189,7 @@ describe("review inbox", () => {
       typeof inboxEntries
     >[0]["user"][0];
 
-  it("searches without David's own PRs", () => {
+  it("searches without the user's own PRs", () => {
     const q = inboxQueries({ owner: "acme", name: "app" }, "engineering");
     expect(q.qUser).toContain("-author:@me");
     expect(q.qTeam).toContain("-author:@me");
@@ -197,7 +197,7 @@ describe("review inbox", () => {
     expect(inboxQueries({ owner: "acme", name: "app" }, null)).not.toHaveProperty("qTeam");
   });
 
-  it("drops his own PRs and prefers personal requests", () => {
+  it("drops their own PRs and prefers personal requests", () => {
     const entries = inboxEntries(
       { user: [pr(1, "ann")], team: [pr(1, "ann"), pr(2, "David"), pr(3, "bob")] },
       "david",

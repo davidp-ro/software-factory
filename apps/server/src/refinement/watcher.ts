@@ -6,7 +6,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { isRateLimited } from "../agents/limits";
-import { REFINEMENT_CONTRACT } from "../agents/prompts";
+import { refinementContract } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { voiceError } from "../agents/voice";
 import { db, tx } from "../db";
@@ -40,6 +40,7 @@ import {
   type PrRow,
   pendingInteractions,
   updateItem,
+  userName,
 } from "../store";
 import { errorMessage, log, newId, now, parseJson } from "../util";
 
@@ -100,7 +101,7 @@ const guardHook: HookCallback = async (input) => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "ask",
-        permissionDecisionReason: "Changes to CI workflows need David's approval.",
+        permissionDecisionReason: "Changes to CI workflows need the user's approval.",
       },
     };
   }
@@ -112,7 +113,7 @@ registerRole("refinement", {
     const item = itemFor(session);
     const ws = item ? getWorkspace(item.workspace_id) : null;
     return {
-      systemPrompt: { type: "preset", preset: "claude_code", append: REFINEMENT_CONTRACT },
+      systemPrompt: { type: "preset", preset: "claude_code", append: refinementContract(userName()) },
       allowedTools: [
         "mcp__factory__pr_reply_thread",
         "mcp__factory__pr_post_overview",
@@ -461,7 +462,7 @@ async function dispatch(item: ItemRow, pr: PrRow, batch: BatchRow) {
     .prepare("SELECT * FROM gh_feedback WHERE batch_id = ? AND state = 'new'")
     .all(batch.id) as FeedbackRow[];
 
-  // Loop guard: threads where the agent already replied too often go to David.
+  // Loop guard: threads where the agent already replied too often go to the user.
   const escalated: FeedbackRow[] = [];
   rows = rows.filter((r) => {
     if (!r.thread_id) return true;

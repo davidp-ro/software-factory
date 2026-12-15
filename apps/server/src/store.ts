@@ -1,3 +1,4 @@
+import { userInfo } from "node:os";
 import type {
   Chat,
   ChatEvent,
@@ -33,6 +34,7 @@ import { newId, now, parseJson } from "./util";
 // ---------- settings / kv ----------
 
 export const DEFAULT_SETTINGS: Settings = {
+  userName: "",
   defaults: {
     prep: { model: "haiku", effort: "low" },
     planning: { model: "default", effort: "high" },
@@ -100,6 +102,11 @@ function deepMerge<T>(base: T, patch: unknown): T {
 
 export function getSettings(): Settings {
   return deepMerge(DEFAULT_SETTINGS, kvGet<unknown>("settings", {}));
+}
+
+/** The name agents use for the user: the configured one, or the macOS username. */
+export function userName(): string {
+  return getSettings().userName.trim() || userInfo().username;
 }
 
 export function updateSettings(patch: unknown): Settings {

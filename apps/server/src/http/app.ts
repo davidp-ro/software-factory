@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
@@ -94,6 +95,7 @@ export function bootstrap(): Bootstrap {
     settings: getSettings(),
     models: getModels(),
     installedPlugins: getInstalledPlugins(),
+    deviceUser: userInfo().username,
     lastSeq: lastSeq(),
   };
 }

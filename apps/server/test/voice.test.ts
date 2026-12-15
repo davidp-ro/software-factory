@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { firstPerson, voiceError } from "../src/agents/voice";
 
 describe("posting voice", () => {
-  it("flags text that reads as David speaking", () => {
+  it("flags text that reads as the user speaking", () => {
     expect(firstPerson("I'm approving this PR.")).toEqual(["I'm"]);
     expect(firstPerson("I think this is fine")).toEqual(["I"]);
     expect(firstPerson("Thanks! We should merge this after my fix.")).toEqual(["We", "my"]);

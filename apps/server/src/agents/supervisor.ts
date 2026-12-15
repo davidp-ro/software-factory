@@ -56,7 +56,7 @@ export interface SessionRow {
 export interface RoleDefinition {
   /** Role-specific SDK options; cwd, model, effort, mode, resume and canUseTool are set by the supervisor. */
   options(session: SessionRow): Partial<Options>;
-  /** Decide a permission request without asking David; return null to ask. */
+  /** Decide a permission request without asking the user; return null to ask. */
   policy?(session: SessionRow, toolName: string, input: Record<string, unknown>): PermissionResult | null;
 }
 
@@ -427,7 +427,7 @@ export function setBackgroundGate(fn: () => string | null) {
 // ---------- public API ----------
 
 export const supervisor = {
-  /** Sends a message. Background sends wait for a free slot; David's own messages never wait. */
+  /** Sends a message. Background sends wait for a free slot; the user's own messages never wait. */
   send(
     sessionId: string,
     text: string,

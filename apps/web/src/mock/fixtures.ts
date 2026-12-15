@@ -58,6 +58,7 @@ export const settings: Settings = {
     review: { model: "claude-opus-4-7", effort: "xhigh" },
     chat: { model: "claude-sonnet-4-6", effort: "medium" },
   },
+  userName: "",
   pluginDenylist: ["slack@claude-plugins-official"],
   maxConcurrentTurns: 3,
   pauseBackgroundAbovePct: 85,

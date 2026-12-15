@@ -10,7 +10,7 @@ import { TagInput } from "../components/ui/tag-input";
 import { api } from "../lib/api";
 import { useDraft } from "../lib/draft";
 import { cx } from "../lib/format";
-import { toastError, useInstalledPlugins, useModels, useSettings } from "../lib/queries";
+import { toastError, useDeviceUser, useInstalledPlugins, useModels, useSettings } from "../lib/queries";
 import { AppearanceSettings } from "./appearance";
 import { WorkspacesSection } from "./workspaces";
 
@@ -31,6 +31,7 @@ export function SettingsPage() {
     return rest;
   }, [settings]);
   const { draft, set, dirty, patch, reset } = useDraft(general);
+  const deviceUser = useDeviceUser();
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -59,6 +60,17 @@ export function SettingsPage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[920px] flex-col px-6 pb-16">
+          <Row
+            title="Your name"
+            description="How agents refer to you in their instructions. Leave empty to use your macOS username."
+          >
+            <Input
+              value={draft.userName}
+              onChange={(e) => set("userName", e.target.value)}
+              placeholder={deviceUser}
+              className="max-w-xs"
+            />
+          </Row>
           <Row title="Appearance" description="Applies right away and saves automatically.">
             <AppearanceSettings />
           </Row>

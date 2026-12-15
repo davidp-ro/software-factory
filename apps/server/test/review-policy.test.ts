@@ -104,7 +104,7 @@ describe("isReadOnlyCommand", () => {
 });
 
 describe("reviewPolicy", () => {
-  it("asks David for questions and web access", () => {
+  it("asks the user for questions and web access", () => {
     expect(reviewPolicy("AskUserQuestion", {}, roots)).toBeNull();
     expect(reviewPolicy("WebFetch", { url: "https://x" }, roots)).toBeNull();
     expect(reviewPolicy("WebSearch", { query: "x" }, roots)).toBeNull();

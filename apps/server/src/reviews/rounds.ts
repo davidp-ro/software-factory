@@ -21,7 +21,7 @@ import type {
 import { z } from "zod";
 import { registerInteractionHandler } from "../agents/interactions";
 import { getHealth } from "../agents/limits";
-import { REVIEW_CONTRACT } from "../agents/prompts";
+import { reviewContract } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { firstPerson } from "../agents/voice";
 import { config } from "../config";
@@ -60,6 +60,7 @@ import {
   setInteractionStatus,
   updatePr,
   updateRound,
+  userName,
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { annotateFiles, buildDiffIndex, permalink, resolveAnchor, type Side } from "./diff-index";
@@ -123,7 +124,7 @@ function reviewSandbox(session: SessionRow): Options["sandbox"] {
 
 registerRole("review", {
   options: (session) => ({
-    systemPrompt: { type: "preset", preset: "claude_code", append: REVIEW_CONTRACT },
+    systemPrompt: { type: "preset", preset: "claude_code", append: reviewContract(userName()) },
     // The checkout is the PR author's code: never load its project settings, hooks, MCP servers or skills.
     settingSources: ["user"],
     mcpServers: { factory: reviewTools(session) },
@@ -132,7 +133,7 @@ registerRole("review", {
     additionalDirectories: [contextDir(prIdOf(session))],
     sandbox: reviewSandbox(session),
     settings: { permissions: { blockReadsOutsideWorkingDirectories: true } },
-    // Permission rules from David's own settings could auto-allow commands; hooks run before them.
+    // Permission rules from the user's own settings could auto-allow commands; hooks run before them.
     hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session))] }] },
   }),
   policy: (session, toolName, input) => reviewPolicy(toolName, input, rootsOf(session)),
@@ -180,7 +181,7 @@ function reviewTools(session: SessionRow) {
     tools: [
       tool(
         "report_findings",
-        "Record the findings of this review round for David. Call once when the review is complete, then stop.",
+        "Record the findings of this review round for the user. Call once when the review is complete, then stop.",
         {
           summary: z.string().describe("2-5 sentences: what the PR does and your overall assessment"),
           suggestedVerdict: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
@@ -231,13 +232,13 @@ function reviewTools(session: SessionRow) {
           );
           const numbered = findings.map((f, i) => `#${prior.n + i + 1} ${f.title}`).join("\n");
           return text(
-            `Recorded ${findings.length} findings:\n${numbered}\n\nRefer to them by these numbers. Stop now and wait for David.`,
+            `Recorded ${findings.length} findings:\n${numbered}\n\nRefer to them by these numbers. Stop now and wait for the user.`,
           );
         },
       ),
       tool(
         "propose_review",
-        "Propose the exact review to post, as David instructed. The factory validates the comment anchors and shows David a confirmation card; nothing is posted until he confirms.",
+        "Propose the exact review to post, as the user instructed. The factory validates the comment anchors and shows the user a confirmation card; nothing is posted until they confirm.",
         {
           event: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
           body: z
@@ -250,9 +251,9 @@ function reviewTools(session: SessionRow) {
             const draft = await proposeReview(prId, session.id, input);
             const flagged = draft.comments.filter((c) => c.anchorStatus !== "exact").length;
             return text(
-              `The review is now shown to David for confirmation${flagged ? ` (${flagged} comment(s) were re-anchored or moved into the body)` : ""}${
+              `The review is now shown to the user for confirmation${flagged ? ` (${flagged} comment(s) were re-anchored or moved into the body)` : ""}${
                 draft.warnings.length ? `\nWarnings: ${draft.warnings.join("; ")}` : ""
-              }. Stop and wait. Call propose_review again only if David asks for changes.`,
+              }. Stop and wait. Call propose_review again only if the user asks for changes.`,
             );
           } catch (err) {
             return text(`Error: ${errorMessage(err)}`, true);
@@ -283,7 +284,7 @@ async function proposeReview(
   const round = currentRound(prId);
   if (!round.headSha) throw new Error("The round has no reviewed commit.");
   if (round.status === "posting" || round.status === "posted")
-    throw new Error(`This round is already ${round.status}. David can start a new round.`);
+    throw new Error(`This round is already ${round.status}. The user can start a new round.`);
   const pr = getPrRow(prId);
   const index = buildDiffIndex(await loadFiles(prId, round.roundNo));
   const warnings: string[] = [];
@@ -370,7 +371,7 @@ registerInteractionHandler("review_post", async (rec: InteractionRecord, respons
     if (sid)
       supervisor.note(
         sid,
-        "(David cancelled the proposed review; nothing was posted. Wait for his next message.)",
+        "(The user cancelled the proposed review; nothing was posted. Wait for their next message.)",
       );
     return;
   }
@@ -431,7 +432,7 @@ async function postReview(rec: InteractionRecord, req: ReviewPostRequest, round:
       );
     }
     const sid = pr.review_session_id;
-    if (sid) supervisor.note(sid, `(David posted the review: ${posted.url})`);
+    if (sid) supervisor.note(sid, `(The user posted the review: ${posted.url})`);
   } catch (err) {
     updateRound(round.id, { status: "awaiting_confirm", error: errorMessage(err) });
     throw new BadRequest(`GitHub rejected the review: ${errorMessage(err)}`);
@@ -546,7 +547,7 @@ Reviews, review threads and comments so far are in ${discussionPath(pr.id, round
   if (ctx.kind !== "incremental") {
     return `Review this pull request.\n\n${head}\n\nWhen you are done, call report_findings.`;
   }
-  return `New review round ${round.roundNo} for this PR. David posted (or closed) the previous round; the author may have pushed changes and replied.
+  return `New review round ${round.roundNo} for this PR. The user posted (or closed) the previous round; the author may have pushed changes and replied.
 
 ${head}
 
@@ -685,7 +686,7 @@ agentEvents.on("interaction", (thread, kind, summary) => {
   notify(`Review #${pr.number} needs you`, summary, threadPath(thread));
 });
 
-/** After a restart, rounds that were mid-review are marked interrupted; David restarts them. */
+/** After a restart, rounds that were mid-review are marked interrupted; the user restarts them. */
 export function recoverReviews() {
   const rows = db
     .prepare("SELECT id FROM review_rounds WHERE status IN ('preparing','reviewing','posting')")

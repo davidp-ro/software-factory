@@ -402,6 +402,7 @@ const routes: [Method, RegExp, Handler][] = [
       settings: db.settings,
       models: fx.models,
       installedPlugins: fx.installedPlugins,
+      deviceUser: "david",
       lastSeq: fx.nextSeq(),
     }),
   ],

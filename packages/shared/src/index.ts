@@ -111,7 +111,7 @@ export interface Item {
   pr: PrSummary | null;
   /** Live one-line description of what the agent is doing, e.g. "Bash: pnpm test". */
   activity: string | null;
-  /** Count of pending interactions plus escalations that need David. */
+  /** Count of pending interactions plus escalations that need you. */
   needsYou: number;
   costUsd: number;
   createdAt: string;
@@ -427,6 +427,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
 };
 
 export interface Settings {
+  /** How agents refer to you. Empty uses the macOS username. */
+  userName: string;
   defaults: {
     prep: RoleDefaults;
     planning: RoleDefaults;
@@ -459,6 +461,8 @@ export interface Bootstrap {
   settings: Settings;
   models: ModelOption[];
   installedPlugins: string[];
+  /** The macOS username, used when no name is set. */
+  deviceUser: string;
   lastSeq: number;
 }
 

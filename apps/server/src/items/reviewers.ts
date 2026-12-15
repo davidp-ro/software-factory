@@ -96,7 +96,7 @@ function knownPeople(item: ItemRow): string[] {
 
 export const REQUEST_REVIEW_TOOL = "mcp__factory__request_review";
 
-/** Requests from people already on the PR go through; anyone else becomes an approval card for David. */
+/** Requests from people already on the PR go through; anyone else becomes an approval card for the user. */
 export function requestReviewPolicy(
   item: ItemRow | null,
   input: Record<string, unknown>,
@@ -116,7 +116,7 @@ const text = (t: string, isError = false) => ({
 export function requestReviewTool(itemOf: () => ItemRow | null) {
   return tool(
     "request_review",
-    "Ask people to review this item's PR again (or for the first time). Only when David asks; after a feedback batch the factory re-requests reviews by itself.",
+    "Ask people to review this item's PR again (or for the first time). Only when the user asks; after a feedback batch the factory re-requests reviews by itself.",
     {
       reviewers: z.array(z.string().min(1)).min(1).describe("GitHub logins, without the @"),
     },

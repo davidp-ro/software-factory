@@ -78,7 +78,7 @@ async function answerToolApproval(
     rec.sessionId &&
     supervisor.resolvePending(rec.sessionId, rec.id, (p) =>
       response.decision === "deny"
-        ? { behavior: "deny", message: response.message || "David denied this action." }
+        ? { behavior: "deny", message: response.message || "The user denied this action." }
         : {
             behavior: "allow",
             updatedInput: p.input,
@@ -105,7 +105,7 @@ export function resolvePlan(rec: InteractionRecord, approve: boolean, feedback: 
       ? { behavior: "allow", updatedInput: p.input }
       : {
           behavior: "deny",
-          message: `David wants changes to the plan before approving it:\n\n${feedback ?? ""}`,
+          message: `The user wants changes to the plan before approving it:\n\n${feedback ?? ""}`,
         },
   );
 }

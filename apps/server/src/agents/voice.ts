@@ -1,6 +1,6 @@
 export const POSTING_VOICE = `
 ## Voice for anything posted to GitHub
-PR titles and descriptions, reviews, inline comments, thread replies and summary comments are posted from David's account, but must not read as David speaking. Write them in a neutral, impersonal voice:
+PR titles and descriptions, reviews, inline comments, thread replies and summary comments are posted from the user's account, but must not read as the user speaking. Write them in a neutral, impersonal voice:
 - No first person ("I", "me", "my", "we", "our", "us"), and no greetings, thanks or sign-offs.
 - State outcomes and facts directly: "Approved.", "Fixed in abc1234: the null check now runs before the write.", "Not changed: the caller already validates this.", "Suggestion: ...".
 - Questions are fine when phrased impersonally: "Is the retry meant to run on 4xx responses too?"
@@ -23,9 +23,9 @@ export function firstPerson(markdown: string): string[] {
   return [...new Set(found)];
 }
 
-/** An error for the agent when posted text reads as David speaking, or null. */
+/** An error for the agent when posted text reads as the user speaking, or null. */
 export function voiceError(...texts: string[]): string | null {
   const words = [...new Set(texts.flatMap(firstPerson))];
   if (words.length === 0) return null;
-  return `Error: this is posted from David's account and must not read as him speaking. Rephrase without first person (found: ${words.map((w) => `"${w}"`).join(", ")}). State outcomes directly, e.g. "Fixed in abc1234: ..." or "Not changed: ...". Quote other people's words in blockquotes.`;
+  return `Error: this is posted from the user's account and must not read as them speaking. Rephrase without first person (found: ${words.map((w) => `"${w}"`).join(", ")}). State outcomes directly, e.g. "Fixed in abc1234: ..." or "Not changed: ...". Quote other people's words in blockquotes.`;
 }

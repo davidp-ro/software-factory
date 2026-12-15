@@ -5,7 +5,7 @@ import { registerInteractionHandler, resolvePlan } from "../agents/interactions"
 import { isRateLimited, onLimitCleared } from "../agents/limits";
 import { LINEAR_READ_TOOLS } from "../agents/linear-tools";
 import {
-  BUILD_CONTRACT,
+  buildContract,
   IMPLEMENT_SWITCH,
   NO_PR_NUDGE,
   PLAN_APPROVED_BY_RESUME,
@@ -49,6 +49,7 @@ import {
   setInteractionStatus,
   updateItem,
   updatePr,
+  userName,
 } from "../store";
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { prDescriptionTool, withLinearFooter } from "./pr-description";
@@ -103,7 +104,7 @@ registerRole("build", {
     const item = sessionItem(session);
     const ws = item ? getWorkspace(item.workspace_id) : null;
     return {
-      systemPrompt: { type: "preset", preset: "claude_code", append: BUILD_CONTRACT },
+      systemPrompt: { type: "preset", preset: "claude_code", append: buildContract(userName()) },
       allowedTools: [
         "mcp__factory__open_pr",
         "mcp__factory__update_pr_description",
@@ -349,7 +350,7 @@ registerInteractionHandler("plan_approval", async (rec: InteractionRecord, respo
     setInteractionStatus(rec.id, "delivered", response);
   } else {
     setInteractionStatus(rec.id, "answered", response);
-    supervisor.send(rec.sessionId, `David wants changes to the plan before approving it:\n\n${feedback}`, {
+    supervisor.send(rec.sessionId, `The user wants changes to the plan before approving it:\n\n${feedback}`, {
       source: "factory",
     });
     setInteractionStatus(rec.id, "delivered");
@@ -634,7 +635,7 @@ export async function cleanupWorktree(itemId: string) {
 
 registerJob("worktree_cleanup", ({ itemId }: { itemId: string }) => cleanupWorktree(itemId));
 
-/** After a daemon restart: autonomous work resumes on its own, planning waits for David. */
+/** After a daemon restart: autonomous work resumes on its own, planning waits for the user. */
 export function recoverItems(interrupted: SessionRow[]) {
   for (const s of interrupted) {
     const item = sessionItem(s);

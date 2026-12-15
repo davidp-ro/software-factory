@@ -24,6 +24,7 @@ const selectHealth = (b: Bootstrap) => b.health;
 const selectSettings = (b: Bootstrap) => b.settings;
 const selectModels = (b: Bootstrap) => b.models;
 const selectPlugins = (b: Bootstrap) => b.installedPlugins;
+const selectDeviceUser = (b: Bootstrap) => b.deviceUser;
 
 export const useItems = () => useBoot(selectItems);
 export const useReviews = () => useBoot(selectReviews);
@@ -33,6 +34,7 @@ export const useHealth = () => useBoot(selectHealth);
 export const useSettings = () => useBoot(selectSettings);
 export const useModels = () => useBoot(selectModels);
 export const useInstalledPlugins = () => useBoot(selectPlugins);
+export const useDeviceUser = () => useBoot(selectDeviceUser);
 
 export function useItem(id: string): Item | undefined {
   return useBoot(useCallback((b: Bootstrap) => b.items.find((i) => i.id === id), [id]));
@@ -63,7 +65,7 @@ export interface NeedsYouCounts {
 
 const zero = (): NeedsYouCounts => ({ items: 0, reviews: 0, chats: 0, total: 0 });
 
-/** Everything waiting on David, overall and per workspace. */
+/** Everything waiting on you, overall and per workspace. */
 export function useNeedsYou(): { total: number; byWorkspace: Record<string, NeedsYouCounts> } {
   return useBoot(
     useCallback((b: Bootstrap) => {

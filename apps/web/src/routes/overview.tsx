@@ -14,7 +14,7 @@ import { ITEM_STATUS, itemTitle, MODE_LABEL, REVIEW_STATUS, type Tone } from "..
 
 const FINISHED: Item["status"][] = ["done_merged", "closed_unmerged"];
 
-/** Reviews David has started that are still going: open and not yet approved by anyone. */
+/** Reviews you have started that are still going: open and not yet approved by anyone. */
 function inProgress(r: ReviewPr) {
   return r.latestRound !== null && r.state === "OPEN" && r.reviewDecision !== "APPROVED";
 }

@@ -124,7 +124,7 @@ async function pollInbox(ws: Workspace) {
     .all(ws.id) as PrRow[];
   const isOwn = (r: PrRow) => r.source !== "manual" && sameLogin(r.author, viewer);
 
-  // David's own PRs that came in through a team request before they were filtered out.
+  // The user's own PRs that came in through a team request before they were filtered out.
   for (const row of listed.filter(isOwn)) {
     updatePr(row.id, { dismissed_at: now() });
     publishReview(row.id);

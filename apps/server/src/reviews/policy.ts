@@ -427,7 +427,7 @@ export function isReadOnlyUse(toolName: string, input: Record<string, unknown>, 
 
 /**
  * Review sessions never change anything and only read the PR checkout: reads there and read-only commands are
- * allowed, web access asks David, everything else is denied.
+ * allowed, web access asks the user, everything else is denied.
  */
 export function reviewPolicy(
   toolName: string,
