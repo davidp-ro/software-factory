@@ -43,12 +43,12 @@ Open <http://127.0.0.1:4317>, install it as an app from the browser if you like,
 
 Everything the factory owns lives in `~/.software-factory` (override with `SF_HOME`):
 
-| Path | Contents |
-| --- | --- |
-| `db.sqlite` | Workspaces, items, sessions, the event log, interactions, PR and review state, settings |
-| `worktrees/` | Per-ticket and per-review git worktrees |
-| `review-context/` | PR discussion written out for sandboxed reviewers, which have no GitHub access |
-| `logs/` | `daemon.log` |
+| Path              | Contents                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `db.sqlite`       | Workspaces, items, sessions, the event log, interactions, PR and review state, settings |
+| `worktrees/`      | Per-ticket and per-review git worktrees                                                 |
+| `review-context/` | PR discussion written out for sandboxed reviewers, which have no GitHub access          |
+| `logs/`           | `daemon.log`                                                                            |
 
 ## Development
 
@@ -58,11 +58,11 @@ pnpm dev
 
 This runs a second, independent instance so working on the factory never restarts the one running your agents: the dev server on port 4318 with its data in `~/.software-factory-dev`, and Vite on <http://localhost:5173> proxying to it. Set `VITE_MOCK=1` to run the UI against mock data with no server.
 
-| Command | |
-| --- | --- |
-| `pnpm typecheck` | Type checks every package |
-| `pnpm test` | Server unit tests (Vitest) |
-| `pnpm lint` / `pnpm format` | Biome |
+| Command                     |                            |
+| --------------------------- | -------------------------- |
+| `pnpm typecheck`            | Type checks every package  |
+| `pnpm test`                 | Server unit tests (Vitest) |
+| `pnpm lint` / `pnpm format` | Biome                      |
 
 ### Layout
 
