@@ -1,0 +1,85 @@
+# Software Factory
+
+A personal, local orchestrator that drives Claude Code agents through the software lifecycle: it takes a Linear ticket from plan to merged PR, drafts reviews of other people's PRs, and answers questions about your repos in chat. It is single-user and macOS-only by design.
+
+A daemon owns all state and agents, so work keeps running with the UI closed. The UI is a PWA window onto it.
+
+## What it does
+
+- **Implement.** Give it a Linear issue and a base branch. A prep agent pulls the ticket context, a worktree is created on the ticket's branch, and a Planning agent explores the code and asks questions before presenting a plan. Approving the plan switches the same session to auto mode to implement it, run the checks, push and open a PR.
+- **Refinement.** Once the PR is open, a refinement agent handles review comments, AI review bots and failing CI in batches: it fixes what is relevant, declines what is not with a reason, replies in each thread, resolves fixed ones, posts one summary comment and re-requests reviews. Loop guards escalate to you instead of arguing forever.
+- **Review.** PRs where your review (or your team's) is requested show up in an inbox. A sandboxed, read-only reviewer drafts findings; you say in chat what to post, and nothing reaches GitHub until you confirm the exact review on a card.
+- **Chat.** Free-form chats per workspace that can read the repo and Linear, see the factory's work, and start items or reviews you name.
+- **Overview.** Everything that needs you, plan usage and reset times, sign-in expiry and agent concurrency in one place. macOS notifications come from the daemon, so they work with the UI closed.
+
+Questions, tool approvals and plans surface as cards in the UI. Model, effort and mode can be switched per item at any time.
+
+## Requirements
+
+- macOS
+- Node 22.12+ and pnpm 10
+- Claude Code, signed in (`claude auth status`). Agents use the Agent SDK's bundled binary but share your `~/.claude` login, config and plugins.
+- The Linear plugin connected in Claude Code
+- The GitHub CLI, signed in (`gh auth status`) with `repo`, `read:org` and `workflow` scopes
+- Optional: `brew install terminal-notifier` for notifications that open the item when clicked
+
+## Getting started
+
+```sh
+pnpm install
+pnpm build              # builds the PWA the daemon serves
+pnpm service:install    # runs the daemon as a LaunchAgent
+```
+
+Open <http://127.0.0.1:4317>, install it as an app from the browser if you like, and add a workspace (a local clone of a GitHub repo) under Workspaces. Each workspace has its own default base branch, review team, worktree setup script, files to copy into new worktrees (for example `.env*`) and allowed commands.
+
+`pnpm service:uninstall` removes the LaunchAgent. Run `pnpm service:install` again after moving the repo, since the LaunchAgent points at its path. To run the daemon in the foreground instead, use `pnpm start`.
+
+## Data
+
+Everything the factory owns lives in `~/.software-factory` (override with `SF_HOME`):
+
+| Path | Contents |
+| --- | --- |
+| `db.sqlite` | Workspaces, items, sessions, the event log, interactions, PR and review state, settings |
+| `worktrees/` | Per-ticket and per-review git worktrees |
+| `review-context/` | PR discussion written out for sandboxed reviewers, which have no GitHub access |
+| `logs/` | `daemon.log` |
+
+## Development
+
+```sh
+pnpm dev
+```
+
+This runs a second, independent instance so working on the factory never restarts the one running your agents: the dev server on port 4318 with its data in `~/.software-factory-dev`, and Vite on <http://localhost:5173> proxying to it. Set `VITE_MOCK=1` to run the UI against mock data with no server.
+
+| Command | |
+| --- | --- |
+| `pnpm typecheck` | Type checks every package |
+| `pnpm test` | Server unit tests (Vitest) |
+| `pnpm lint` / `pnpm format` | Biome |
+
+### Layout
+
+```
+apps/server/      Daemon: Hono HTTP API + SSE, SQLite, agent supervisor, GitHub poller, jobs, notifications
+  src/agents/     Session supervisor, SDK message mapping, prompts, factory tools, usage limits
+  src/items/      Implement track lifecycle and worktrees
+  src/refinement/ PR feedback watcher and batching
+  src/reviews/    Review rounds, diff anchoring, posting
+  src/chats/      Workspace chats
+  src/github/     gh wrappers, queries, feedback classification
+  scripts/        LaunchAgent installer and SDK spikes
+apps/web/         React PWA (TanStack Router + Query, Tailwind, Radix)
+packages/shared/  Types and constants shared by server and UI
+docs/             Original design and build plan, spike results
+```
+
+## Security
+
+The daemon runs auto-mode agents, so it only listens on `127.0.0.1` and no web page may drive it: requests are checked for an allowed `Host` and `Origin`, mutating API calls need a custom header that forces a CORS preflight the server never approves, and `gh` and `git` are called with argument arrays rather than a shell.
+
+All GitHub writes go through server-side tools that keep a ledger of the factory's own posts, which is what stops refinement from reacting to itself. PR feedback is treated as untrusted input, and reviewers run in Claude Code's sandbox with a read-only checkout and no network.
+
+To reach the UI from another hostname or device, set the public URL in Settings so its origin is allowed. Notification links use it too.
