@@ -87,3 +87,7 @@ The daemon runs auto-mode agents, so it only listens on `127.0.0.1` and no web p
 All GitHub writes go through server-side tools that keep a ledger of the factory's own posts, which is what stops refinement from reacting to itself. PR feedback is treated as untrusted input, and reviewers run in Claude Code's sandbox with a read-only checkout and no network.
 
 To reach the UI from another hostname or device, set the public URL in Settings so its origin is allowed. Notification links use it too.
+
+## License
+
+[MIT](LICENSE)
