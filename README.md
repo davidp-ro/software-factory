@@ -1,4 +1,8 @@
-# Software Factory
+<p align="center">
+  <img src="apps/web/public/icon.svg" alt="Software Factory" width="96" height="96">
+</p>
+
+<h1 align="center">Software Factory</h1>
 
 A personal, local orchestrator that drives Claude Code agents through the software lifecycle: it takes a Linear ticket from plan to merged PR, drafts reviews of other people's PRs, and answers questions about your repos in chat. It is single-user and macOS-only by design.
 
