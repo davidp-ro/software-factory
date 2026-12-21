@@ -116,7 +116,8 @@ describe("chatPolicy", () => {
     expect(decide("Read", { file_path: join(repo, "src", "a.ts") })).toBe("allow");
     expect(decide("Grep", { pattern: "x", path: "src" })).toBe("allow");
     expect(decide("Bash", { command: "git log --oneline -5" })).toBe("allow");
-    expect(decide("mcp__plugin_linear_linear__list_issues")).toBe("allow");
+    expect(decide("mcp__plugin_linear_linear__RetrieveEntities")).toBe("allow");
+    expect(decide("mcp__plugin_linear_linear__ListIssues")).toBe("allow");
     expect(decide("mcp__factory__list_work")).toBe("allow");
   });
 
@@ -125,7 +126,8 @@ describe("chatPolicy", () => {
     expect(decide("Write", { file_path: join(repo, "b.ts") })).toBeUndefined();
     expect(decide("Read", { file_path: "/etc/hosts" })).toBeUndefined();
     expect(decide("Bash", { command: "rm -rf src" })).toBeUndefined();
-    expect(decide("mcp__plugin_linear_linear__save_issue")).toBeUndefined();
+    expect(decide("mcp__plugin_linear_linear__UpdateIssue")).toBeUndefined();
+    expect(decide("mcp__plugin_linear_linear__PostComment")).toBeUndefined();
     expect(decide("WebFetch", { url: "https://example.com" })).toBeUndefined();
     expect(decide("AskUserQuestion")).toBeUndefined();
   });

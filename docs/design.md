@@ -89,7 +89,7 @@ Stack: TypeScript, Hono, better-sqlite3 + Drizzle, zod, Vitest, Biome; React 19,
 | Implement | your Claude Code default | `auto` | Continues the Planning session; ends with `open_pr` |
 | Refinement | your Claude Code default | `auto` | Own session, one turn per feedback batch |
 | Reviewer + review chat | your Claude Code default | `default`, read-only allowlist | Never runs PR code; fans out to pr-review-toolkit subagents |
-| Linear sync | Haiku | `dontAsk`, `save_issue` only | One-shot status updates from the jobs outbox |
+| Linear sync | Haiku | `dontAsk`, Linear status tools only | One-shot status updates from the jobs outbox |
 
 Per-mode default model and effort are settings; each item can override model (list from `supportedModels()`), effort (`low`..`max`) and mode at any time.
 

@@ -93,7 +93,7 @@ ${p.description || "(empty)"}
 
 ${p.project ? `### Project: ${p.project.name}\n${p.project.summary ?? ""}${p.project.url ? `\n${p.project.url}` : ""}\n` : ""}${p.milestone ? `### Milestone: ${p.milestone.name}\n${p.milestone.summary ?? ""}\n` : ""}
 ### Related documents and attachments
-These were found on the issue, its project and milestone. Pull any that matter with the Linear MCP tools (for example \`get_document\`, \`get_attachment\`, \`extract_images\`) before finalizing the plan.
+These were found on the issue, its project and milestone. Pull any that matter with the Linear MCP tools (for example \`RetrieveEntities\`, \`ReadFile\`, \`ExtractImages\`) before finalizing the plan.
 ${list(docs)}
 
 ### Discussion
@@ -118,9 +118,9 @@ export const RESUME_AFTER_LIMIT = `The usage limit that paused you has reset. Co
 export function prepPrompt(linearRef: string) {
   return `Prepare the context for implementing Linear issue ${linearRef}. Use only the Linear MCP tools (read-only).
 
-1. Fetch the issue (get_issue), including its branch name, state, description, project and milestone.
-2. Read its comments (list_comments).
-3. If it belongs to a project, fetch the project (get_project) and list the project's documents and resources (list_documents with the project). If it has a milestone, fetch it (get_milestone).
+1. Fetch the issue (RetrieveEntities, type Issue), selecting its git branch name, status, description, project, milestone, attachments and documents. DescribeEntityTypes lists the exact field names.
+2. Read its comments (the issue's comments field, or QueryIssueActivity).
+3. If it belongs to a project, fetch the project (RetrieveEntities, type Project) and list the project's documents and resources (ListDocuments with the project as parent). If it has a milestone, fetch it (RetrieveEntities, type ProjectMilestone).
 4. Collect every document, link, attachment and resource that could matter for implementation. Do not fetch full document bodies; a one-line summary from the title/snippet is enough.
 
 Then return the structured result. Keep \`summary\` to 3-6 sentences that a senior engineer would want before planning. Copy \`description\` faithfully (markdown is fine, trim boilerplate). In \`openQuestions\`, list ambiguities in the ticket that the planner should clarify with the user. Never invent content: use null or empty lists when something does not exist.`;

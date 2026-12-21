@@ -674,8 +674,8 @@ for (const it of items) events[it.thread] = genericThread(it);
       "tool_call",
       {
         toolUseId: "tu_s3",
-        name: "mcp__plugin_linear_linear__get_document",
-        input: { id: "billing-v2-spec" },
+        name: "mcp__plugin_linear_linear__RetrieveEntities",
+        input: { entities: [{ type: "Document", id: "billing-v2-spec" }] },
         parent: sub,
       },
       26,

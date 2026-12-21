@@ -3,7 +3,12 @@ import type { CreateItemBody, Effort, InteractionResponse, Mode, PrepContext, Wo
 import { z } from "zod";
 import { registerInteractionHandler, resolvePlan } from "../agents/interactions";
 import { isRateLimited, onLimitCleared } from "../agents/limits";
-import { LINEAR_READ_TOOLS } from "../agents/linear-tools";
+import {
+  deniedLinearTools,
+  LINEAR_READ_TOOLS,
+  LINEAR_RETRIEVE_TOOL,
+  retrievedIssue,
+} from "../agents/linear-tools";
 import {
   buildContract,
   IMPLEMENT_SWITCH,
@@ -25,7 +30,6 @@ import {
   supervisor,
 } from "../agents/supervisor";
 import { voiceError } from "../agents/voice";
-import { config } from "../config";
 import { db } from "../db";
 import { git, runScript } from "../exec";
 import { createPr, findPrForBranch, getPr, markReady } from "../github/api";
@@ -234,8 +238,8 @@ function linearWasRead(sessionId: string): boolean {
          AND json_extract(r.payload, '$.toolUseId') = json_extract(c.payload, '$.toolUseId')
        WHERE c.session_id = ? AND c.kind = 'tool_call' AND json_extract(c.payload, '$.name') = ?`,
     )
-    .all(sessionId, `${config.linearToolPrefix}get_issue`) as { call: string; res: string }[];
-  return rows.some((r) => !JSON.parse(r.res).isError);
+    .all(sessionId, LINEAR_RETRIEVE_TOOL) as { call: string; res: string }[];
+  return rows.some((r) => retrievedIssue(JSON.parse(r.call).input, JSON.parse(r.res)));
 }
 
 async function onPrepDone(session: SessionRow, result: SDKResultMessage) {
@@ -243,10 +247,14 @@ async function onPrepDone(session: SessionRow, result: SDKResultMessage) {
   if (item?.status !== "intake") return;
   const structured =
     result.subtype === "success" ? (result.structured_output as PrepContext | undefined) : undefined;
-  if (!structured || !linearWasRead(session.id)) {
-    const reason = !linearWasRead(session.id)
-      ? "The Linear MCP server did not return the issue. Check that the Linear plugin is connected, then retry."
-      : `The intake agent did not return structured context (${result.subtype}).`;
+  const read = linearWasRead(session.id);
+  if (!structured || !read) {
+    const denied = deniedLinearTools(result.permission_denials);
+    const reason = read
+      ? `The intake agent did not return structured context (${result.subtype}).`
+      : denied.length
+        ? `Intake was refused Linear tools the factory does not allow (${denied.join(", ")}). The Linear MCP server has probably changed its tools; update agents/linear-tools.ts.`
+        : "The Linear MCP server did not return the issue. Check that the issue exists and the Linear plugin is connected, then retry.";
     updateItem(item.id, { status: "intake_failed", status_reason: reason });
     notice(itemThread(item.id), "error", reason);
     notify(`${item.linear_key}: intake failed`, reason, threadPath(itemThread(item.id)));
