@@ -69,6 +69,17 @@ describe("what waits for the user", () => {
     "gh api repos/o/r/pulls --input body.json",
     "gh api graphql -f query='mutation { createPullRequest }'",
     "gh auth token",
+    "timeout 60 gh pr create --fill",
+    "eval 'gh pr create'",
+    "caffeinate -i gh pr create",
+    "nice -n 5 bash -lc 'cd app && gh pr create'",
+    ">out.txt gh pr create",
+    'git commit -m "$(gh pr create --fill)"',
+    "gh api repos/o/r/pulls -iX POST",
+    "gh api -X GET repos/o/r/pulls -X POST",
+    "gh api repos/o/r/pulls -H 'x: -X GET' -f title=x",
+    "gh api repos/o/r/pulls -q '. --method GET' --field title=x",
+    "gh --unknown value pr create",
   ])("is any other write to GitHub: %s", (command) => {
     expect(asks(off, command)).toBe(true);
     expect(asks(discuss, command)).toBe(true);
@@ -85,6 +96,10 @@ describe("what waits for the user", () => {
     "gh auth status",
     "gh --version",
     'git commit -m "Say how gh pr create is used"',
+    "git commit -m 'Use -X POST with gh api'",
+    "gh api repos/o/r/pulls -H 'Accept: application/json' --jq '.[] | select(.title | test(\"-X POST\"))'",
+    "rg -n gh src",
+    "which gh",
     "echo create",
     "pnpm test",
   ])("is not a read or a local command: %s", (command) => {
@@ -92,13 +107,20 @@ describe("what waits for the user", () => {
     expect(asks(discuss, command)).toBe(false);
   });
 
-  it.each(["git push", "git -C . push -u origin HEAD", "git commit -am x && git push", "env git push"])(
-    "is a push only in Discuss: %s",
-    (command) => {
-      expect(asks(discuss, command)).toBe(true);
-      expect(asks(off, command)).toBe(false);
-    },
-  );
+  it.each([
+    "git push",
+    "git -C . push -u origin HEAD",
+    "git commit -am x && git push",
+    "env git push",
+    "timeout 60 git push",
+    "git --git-dir .git --work-tree . push",
+    "git -c 'user.name=A B' push",
+    "sh -c 'git push'",
+    "git subtree push --prefix x origin y",
+  ])("is a push only in Discuss: %s", (command) => {
+    expect(asks(discuss, command)).toBe(true);
+    expect(asks(off, command)).toBe(false);
+  });
 
   it("leaves other tools alone", () => {
     expect(heldBack(off, "mcp__factory__update_pr_description", {})).toBeNull();
