@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isReadOnlyCommand, reviewPolicy, tokenize } from "../src/reviews/policy";
+import { allowedPath, isReadOnlyCommand, reviewPolicy, tokenize } from "../src/reviews/policy";
 
 const roots = { cwd: "/wt/review-pr-7", extra: ["/ctx/pr-1"] };
 const ro = (cmd: string) => isReadOnlyCommand(cmd, roots);
@@ -169,5 +169,63 @@ describe("symlinks", () => {
     expect(isReadOnlyCommand("cat ok.ts", r)).toBe(true);
     expect(isReadOnlyCommand("cat link", r)).toBe(false);
     expect(reviewPolicy("Read", { file_path: join(wt, "link") }, r)).toMatchObject({ behavior: "deny" });
+  });
+});
+
+describe("following links and nested repositories the way the shell and git do", () => {
+  const base = mkdtempSync(join(tmpdir(), "sf-links-"));
+  const checkout = join(base, "checkout");
+  const outside = join(base, "outside");
+  mkdirSync(join(checkout, "src", "deep", "er"), { recursive: true });
+  mkdirSync(join(outside, "sub"), { recursive: true });
+  writeFileSync(join(outside, "secret.txt"), "x");
+  writeFileSync(join(checkout, "secret.txt"), "x");
+  symlinkSync(join(outside, "sub"), join(checkout, "link"));
+  symlinkSync(join(checkout, "src"), join(checkout, "src", "deep", "er", "up"));
+  symlinkSync(join(checkout, "src", "deep", "er"), join(checkout, "inner"));
+  mkdirSync(join(checkout, "fixture", "nested"), { recursive: true });
+  writeFileSync(join(checkout, "fixture", "HEAD"), "ref: refs/heads/main");
+  const ok = (command: string) => isReadOnlyCommand(command, { cwd: checkout, extra: [] });
+
+  it("does not take a link followed by .. for the folder it is in", () => {
+    // Read as text these stay in the checkout; opened, they land next to the link's target.
+    for (const command of [
+      "cat link/../secret.txt",
+      "git -C link/.. log",
+      "ls link/..",
+      "find link/.. -name x",
+      `cat ${checkout}/link/../secret.txt`,
+    ])
+      expect([command, ok(command)]).toEqual([command, false]);
+    expect(allowedPath("link/../secret.txt", { cwd: checkout, extra: [] })).toBe(false);
+  });
+
+  it("does not lose track of the folder after entering a link", () => {
+    // From src, where the link leads, this is above the checkout.
+    expect(ok("cd src/deep/er/up && cat ../../secret.txt")).toBe(false);
+    // The shell's own cd leaves a link by name, back to the checkout.
+    expect(ok("cd inner && cd .. && cat ../../secret.txt")).toBe(false);
+    expect(ok("cd link && git log")).toBe(false);
+  });
+
+  it("only lets git use the checkout's own repository", () => {
+    for (const command of [
+      "git -C fixture status",
+      "git -C fixture/nested log",
+      "cd fixture && git status",
+      "cd fixture/nested && git diff",
+    ])
+      expect([command, ok(command)]).toEqual([command, false]);
+  });
+
+  it("still allows ordinary subfolders", () => {
+    for (const command of [
+      "cd src && git log --oneline",
+      "cd src/deep && cat ../../secret.txt",
+      "git -C src/deep log",
+      `cd ${checkout}/src && ls`,
+      "cat fixture/HEAD",
+    ])
+      expect([command, ok(command)]).toEqual([command, true]);
   });
 });

@@ -46,10 +46,34 @@ function inside(root: string, target: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+/** Whether `..` follows a named folder. If that folder is a link, `..` leads next to its target instead. */
+function backtracks(p: string): boolean {
+  const parts = p.split("/").filter((part) => part !== "" && part !== ".");
+  return parts.some((part, i) => part === ".." && i > 0 && parts[i - 1] !== "..");
+}
+
 export function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boolean {
-  if (p.startsWith("~")) return false;
+  if (p.startsWith("~") || backtracks(p)) return false;
   const target = realish(resolve(cwd, p));
   return [roots.cwd, ...roots.extra].some((r) => inside(realish(r), target));
+}
+
+/** The folder `cd` leads to, or null when it is off limits or behind a link, which `cd ..` leaves by name. */
+function enterDir(dir: string, roots: ReviewRoots, cwd: string): string | null {
+  if (!allowedPath(dir, roots, cwd)) return null;
+  const named = resolve(cwd, dir);
+  const target = inside(roots.cwd, named) ? join(realish(roots.cwd), relative(roots.cwd, named)) : named;
+  return realish(target) === target ? target : null;
+}
+
+/** Whether git run in this folder uses the checkout's repository, not one nested in it or around another root. */
+function usesCheckoutRepo(cwd: string, roots: ReviewRoots): boolean {
+  const root = realish(roots.cwd);
+  if (!inside(root, cwd)) return false;
+  // Git also accepts a plain folder holding a repository's files, whose config can run programs.
+  for (let dir = cwd; dir !== root; dir = dirname(dir))
+    if (existsSync(join(dir, "HEAD")) || existsSync(join(dir, ".git"))) return false;
+  return true;
 }
 
 // ---------- shell parsing ----------
@@ -371,10 +395,9 @@ function commandOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
     if (args[0] === "-C") {
       const dir = args[1];
       if (!dir || !allowedPath(dir, roots, cwd)) return false;
-      return commandOk(["git", ...args.slice(2)], roots, resolve(cwd, dir));
+      return commandOk(["git", ...args.slice(2)], roots, realish(resolve(cwd, dir)));
     }
-    // Only the checkout: elsewhere git would read whatever repository happens to contain the folder.
-    if (!inside(realish(roots.cwd), realish(cwd))) return false;
+    if (!usesCheckoutRepo(cwd, roots)) return false;
     const [sub, ...rest] = args;
     if (sub === "branch") {
       // Listing only: a positional name would create a branch unless it is a --list pattern or --contains commit.
@@ -429,11 +452,12 @@ export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean 
   const tokens = tokenize(command);
   const cmds = tokens && simpleCommands(tokens);
   if (!cmds) return false;
-  let cwd = roots.cwd;
+  let cwd = realish(roots.cwd);
   for (const argv of cmds) {
     if (argv[0] === "cd") {
-      if (argv.length !== 2 || !allowedPath(argv[1]!, roots, cwd)) return false;
-      cwd = resolve(cwd, argv[1]!);
+      const dir = argv.length === 2 ? enterDir(argv[1]!, roots, cwd) : null;
+      if (!dir) return false;
+      cwd = dir;
       continue;
     }
     if (!commandOk(argv, roots, cwd)) return false;
