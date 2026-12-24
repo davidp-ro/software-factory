@@ -302,7 +302,7 @@ async function runReviewRound(
   const t = pr.thread;
   push(t, round.sessionId, "session_start", {
     role: "review",
-    model: "claude-opus-4-7",
+    model: "claude-opus-5-6",
     effort: "xhigh",
     resumed: false,
   });
@@ -428,7 +428,7 @@ const routes: [Method, RegExp, Handler][] = [
       settings: db.settings,
       models: fx.models,
       installedPlugins: fx.installedPlugins,
-      deviceUser: "david",
+      deviceUser: "dev",
       lastSeq: fx.nextSeq(),
     }),
   ],
@@ -542,12 +542,12 @@ const routes: [Method, RegExp, Handler][] = [
           title: key ? "Let admins export the member list" : "Described work",
           activity: "Creating worktree",
           branch: slug,
-          worktreePath: `/Users/david/.software-factory/worktrees/${ws?.name ?? "repo"}/${slug}`,
+          worktreePath: `/Users/dev/.software-factory/worktrees/${ws?.name ?? "repo"}/${slug}`,
         });
         await sleep(1500);
         push(item.thread, "sess_new", "session_start", {
           role: "planning",
-          model: "claude-opus-4-7",
+          model: "claude-opus-5-6",
           effort: "high",
           resumed: false,
         });

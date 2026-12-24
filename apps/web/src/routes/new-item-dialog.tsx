@@ -21,7 +21,7 @@ const DEFAULTS: Record<Source, { startIn: StartMode; autoAdvance: boolean }> = {
 };
 
 const START_HINT: Record<StartMode, string> = {
-  discuss: "The agent investigates and answers. It goes no further until you say so.",
+  discuss: "The agent investigates and answers, then waits for you.",
   planning: "The agent explores the code, asks questions and writes a plan for you to approve.",
 };
 

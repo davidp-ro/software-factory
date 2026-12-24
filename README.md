@@ -20,6 +20,34 @@ A daemon owns all state and agents, so work keeps running with the UI closed. Th
 
 Questions, tool approvals and plans surface as cards in the UI. Model, effort and mode can be switched per item at any time.
 
+## How it looks
+
+The app follows your system's light or dark mode, or the one you pick in Settings. These views use made-up data.
+
+**Overview.** What waits on you comes first. The bar in front of each row shows the stage it is at.
+
+| Light                                                                                                   | Dark                                                                                                 |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [![Overview in light mode](docs/screenshots/overview-light.webp)](docs/screenshots/overview-light.webp) | [![Overview in dark mode](docs/screenshots/overview-dark.webp)](docs/screenshots/overview-dark.webp) |
+
+**Work.** A plan ready for approval, with every stage of the item along the top.
+
+| Light                                                                                       | Dark                                                                                     |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [![Work in light mode](docs/screenshots/work-light.webp)](docs/screenshots/work-light.webp) | [![Work in dark mode](docs/screenshots/work-dark.webp)](docs/screenshots/work-dark.webp) |
+
+**Review.** Findings appear where the agent reported them. The ticked ones go into the draft.
+
+| Light                                                                                             | Dark                                                                                           |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [![Review in light mode](docs/screenshots/review-light.webp)](docs/screenshots/review-light.webp) | [![Review in dark mode](docs/screenshots/review-dark.webp)](docs/screenshots/review-dark.webp) |
+
+**New item.** Work can start from a description instead of a ticket.
+
+| Light                                                                                                   | Dark                                                                                                 |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [![New item in light mode](docs/screenshots/new-item-light.webp)](docs/screenshots/new-item-light.webp) | [![New item in dark mode](docs/screenshots/new-item-dark.webp)](docs/screenshots/new-item-dark.webp) |
+
 ## Requirements
 
 - macOS

@@ -37,9 +37,9 @@ export function ev<K extends ChatEventKind>(
 }
 
 export const models: ModelOption[] = [
-  { value: "claude-opus-4-7", label: "Opus 4.7", efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { value: "claude-sonnet-4-6", label: "Sonnet 4.6", efforts: ["low", "medium", "high"] },
-  { value: "claude-haiku-4-5", label: "Haiku 4.5", efforts: [] },
+  { value: "claude-opus-5-6", label: "Opus 5.6", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { value: "claude-sonnet-5-6", label: "Sonnet 5.6", efforts: ["low", "medium", "high"] },
+  { value: "claude-haiku-5-5", label: "Haiku 5.5", efforts: [] },
 ];
 
 export const installedPlugins = [
@@ -54,13 +54,13 @@ export const installedPlugins = [
 
 export const settings: Settings = {
   defaults: {
-    prep: { model: "claude-sonnet-4-6", effort: "medium" },
-    discuss: { model: "claude-opus-4-7", effort: "high" },
-    planning: { model: "claude-opus-4-7", effort: "high" },
-    implement: { model: "claude-opus-4-7", effort: "high" },
-    refinement: { model: "claude-sonnet-4-6", effort: "high" },
-    review: { model: "claude-opus-4-7", effort: "xhigh" },
-    chat: { model: "claude-sonnet-4-6", effort: "medium" },
+    prep: { model: "claude-sonnet-5-6", effort: "medium" },
+    discuss: { model: "claude-opus-5-6", effort: "high" },
+    planning: { model: "claude-opus-5-6", effort: "high" },
+    implement: { model: "claude-opus-5-6", effort: "high" },
+    refinement: { model: "claude-sonnet-5-6", effort: "high" },
+    review: { model: "claude-opus-5-6", effort: "xhigh" },
+    chat: { model: "claude-sonnet-5-6", effort: "medium" },
   },
   userName: "",
   pluginDenylist: ["slack@claude-plugins-official", "superpowers@claude-plugins-official"],
@@ -97,7 +97,7 @@ export const health: Health = {
     endsEarliest: "2026-12-29T09:00:00.000Z",
     error: null,
   },
-  gh: { ok: true, login: "david", error: null },
+  gh: { ok: true, login: "dev", error: null },
   agents: { live: 5, running: 2, maxConcurrent: 3, queued: 1 },
 };
 
@@ -105,7 +105,7 @@ export const workspaces: Workspace[] = [
   {
     id: "ws_web",
     name: "web",
-    repoPath: "/Users/david/Developer/acme/web",
+    repoPath: "/Users/dev/Developer/acme/web",
     ghOwner: "acme",
     ghRepo: "web",
     ownerIsOrg: true,
@@ -120,7 +120,7 @@ export const workspaces: Workspace[] = [
   {
     id: "ws_api",
     name: "api",
-    repoPath: "/Users/david/Developer/acme/api",
+    repoPath: "/Users/dev/Developer/acme/api",
     ghOwner: "acme",
     ghRepo: "api",
     ownerIsOrg: true,
@@ -208,7 +208,7 @@ function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | 
     autoAdvance: true,
     baseBranch: "main",
     branch: `${slug}-work`,
-    worktreePath: `/Users/david/.software-factory/worktrees/web/${slug}`,
+    worktreePath: `/Users/dev/.software-factory/worktrees/web/${slug}`,
     model: null,
     effort: null,
     prep: null,
@@ -317,12 +317,12 @@ export const items: Item[] = [
     status: "waiting_user",
     needsYou: 1,
     baseBranch: "develop",
-    worktreePath: "/Users/david/.software-factory/worktrees/api/eng-412",
+    worktreePath: "/Users/dev/.software-factory/worktrees/api/eng-412",
     branch: "eng-412-rate-limit-headers",
     planMd:
       "## Plan\n\n1. Add `RateLimit-*` headers in `middleware/ratelimit.go`.\n2. Expose remaining quota from the limiter.\n3. Update the OpenAPI spec and add tests.",
     planApprovedAt: ago(48),
-    model: "claude-opus-4-7",
+    model: "claude-opus-5-6",
     effort: "max",
     costUsd: 2.17,
     updatedAt: ago(2),
@@ -467,7 +467,7 @@ function genericThread(it: Item): ChatEvent[] {
   const t = it.thread;
   const role = it.mode;
   return [
-    ev(t, S, "session_start", { role, model: "claude-opus-4-7", effort: "high", resumed: false }, 90),
+    ev(t, S, "session_start", { role, model: "claude-opus-5-6", effort: "high", resumed: false }, 90),
     ev(
       t,
       S,
@@ -547,7 +547,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "build", model: "claude-opus-4-7", effort: "high", resumed: false },
+      { role: "build", model: "claude-opus-5-6", effort: "high", resumed: false },
       13,
     ),
     ev(
@@ -667,7 +667,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       thread: t,
       kind: "plan_approval",
       status: "pending",
-      request: { plan: planBilling, planFilePath: "/Users/david/.claude/plans/eng-431-usage-history.md" },
+      request: { plan: planBilling, planFilePath: "/Users/dev/.claude/plans/eng-431-usage-history.md" },
       response: null,
       createdAt: ago(4),
       answeredAt: null,
@@ -679,7 +679,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "planning", model: "claude-opus-4-7", effort: "high", resumed: false },
+      { role: "planning", model: "claude-opus-5-6", effort: "high", resumed: false },
       30,
     ),
     ev(
@@ -944,7 +944,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "planning", model: "claude-opus-4-7", effort: "high", resumed: false },
+      { role: "planning", model: "claude-opus-5-6", effort: "high", resumed: false },
       14,
     ),
     ev(t, S, "user_text", { text: "Plan ENG-418 using the Linear context above.", source: "factory" }, 14),
@@ -1023,7 +1023,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "implement", model: "claude-opus-4-7", effort: "max", resumed: false },
+      { role: "implement", model: "claude-opus-5-6", effort: "max", resumed: false },
       50,
     ),
     ev(t, S, "mode_change", { permissionMode: "acceptEdits", mode: "implement" }, 50),
@@ -1143,7 +1143,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "refinement", model: "claude-sonnet-4-6", effort: "high", resumed: true },
+      { role: "refinement", model: "claude-sonnet-5-6", effort: "high", resumed: true },
       8,
     ),
     ev(
@@ -1373,7 +1373,7 @@ export const findings: Finding[] = findings1296;
 function review(partial: Partial<ReviewPr> & Pick<ReviewPr, "id" | "number" | "title">): ReviewPr {
   return {
     workspaceId: "ws_web",
-    worktreePath: `/Users/david/.software-factory/worktrees/web/review-pr-${partial.number}`,
+    worktreePath: `/Users/dev/.software-factory/worktrees/web/review-pr-${partial.number}`,
     thread: `review:${partial.id}`,
     url: `https://github.com/acme/web/pull/${partial.number}`,
     author: null,
@@ -1513,7 +1513,7 @@ export const reviews: ReviewPr[] = [
       t,
       R,
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       25,
     ),
     ev(
@@ -1629,7 +1629,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs3",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       100,
     ),
     ev(
@@ -1668,7 +1668,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs4",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       3,
     ),
     ev(t, "rs4", "user_text", { text: "Review PR #1288.", source: "factory" }, 3),
@@ -1689,7 +1689,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs5",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       60,
     ),
     ev(
