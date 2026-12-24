@@ -80,6 +80,15 @@ describe("what waits for the user", () => {
     "gh api repos/o/r/pulls -H 'x: -X GET' -f title=x",
     "gh api repos/o/r/pulls -q '. --method GET' --field title=x",
     "gh --unknown value pr create",
+    "# it's fine\ngh pr create",
+    "echo it # don't\ngh pr create",
+    'echo "$(gh pr create --title "$T")"',
+    "bash -c 'gh pr create' gh",
+    "git rebase -x 'gh pr create' main",
+    "git -c alias.p='!gh pr create' p",
+    "echo $'it\\'s'; gh pr create",
+    'g"h" pr create',
+    "gh pr view $(gh pr create)",
   ])("is any other write to GitHub: %s", (command) => {
     expect(asks(off, command)).toBe(true);
     expect(asks(discuss, command)).toBe(true);
@@ -98,7 +107,10 @@ describe("what waits for the user", () => {
     'git commit -m "Say how gh pr create is used"',
     "git commit -m 'Use -X POST with gh api'",
     "gh api repos/o/r/pulls -H 'Accept: application/json' --jq '.[] | select(.title | test(\"-X POST\"))'",
-    "rg -n gh src",
+    "grep -rn gh src",
+    "gh pr view 12 2>/dev/null",
+    "gh pr checks 12 2>&1 | tail -5",
+    "pnpm vitest run test/gh.test.ts && git log gh-pages",
     "which gh",
     "echo create",
     "pnpm test",
@@ -117,6 +129,9 @@ describe("what waits for the user", () => {
     "git -c 'user.name=A B' push",
     "sh -c 'git push'",
     "git subtree push --prefix x origin y",
+    "sh -c 'git push' git",
+    "# don't\ngit push",
+    "git push > out.txt",
   ])("is a push only in Discuss: %s", (command) => {
     expect(asks(discuss, command)).toBe(true);
     expect(asks(off, command)).toBe(false);
@@ -126,5 +141,6 @@ describe("what waits for the user", () => {
     expect(heldBack(off, "mcp__factory__update_pr_description", {})).toBeNull();
     expect(heldBack(discuss, "Bash", {})).toBeNull();
     expect(asks(discuss, "git log --grep push && git stash push -m x")).toBe(false);
+    expect(asks(discuss, "git status && pnpm vitest run push-notifications")).toBe(false);
   });
 });

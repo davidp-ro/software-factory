@@ -152,13 +152,13 @@ export function tokenize(command: string): Token[] | null {
   return out;
 }
 
-interface Command {
+export interface Command {
   argv: string[];
   /** The operator before it, or null for the first one. */
   op: string | null;
 }
 
-function simpleCommands(tokens: Token[]): Command[] | null {
+export function simpleCommands(tokens: Token[]): Command[] | null {
   const cmds: Command[] = [{ argv: [], op: null }];
   for (const t of tokens) {
     const last = cmds[cmds.length - 1]!;
