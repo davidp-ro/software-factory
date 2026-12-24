@@ -2,7 +2,7 @@ import { type Effort, type RoleDefaults, type Settings, superpowersPlugin } from
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "../components/pane";
-import { Spinner } from "../components/ui/bits";
+import { Spinner, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { Input, Switch } from "../components/ui/field";
 import { Select } from "../components/ui/select";
@@ -51,7 +51,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings">
-        {dirty && <span className="text-2xs text-andon">Unsaved changes</span>}
+        {dirty && <StatusText tone="andon" label="Unsaved changes" />}
         <Button size="sm" variant="ghost" onClick={reset} disabled={!dirty || saving}>
           Discard
         </Button>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { afterImplementTurn, heldBack, modeAfterPrOpened, OPEN_PR_TOOL } from "../src/items/advance";
+import {
+  afterImplementTurn,
+  heldBack,
+  modeAfterPrOpened,
+  OPEN_PR_TOOL,
+  whenTurnedOn,
+} from "../src/items/advance";
 
 const on = { mode: "implement", auto_advance: 1 } as const;
 const off = { mode: "implement", auto_advance: 0 } as const;
@@ -28,6 +34,31 @@ describe("when a PR opens", () => {
 
   it("stays in Refinement once there", () => {
     expect(modeAfterPrOpened({ mode: "refinement", auto_advance: 0 })).toBe("refinement");
+  });
+});
+
+describe("when auto-advance is turned on", () => {
+  const idle = { ...on, status: "idle", pr_id: null, plan_approved_at: null } as const;
+
+  it("starts refinement when a PR is waiting for it", () => {
+    expect(whenTurnedOn({ ...idle, pr_id: "pr" })).toBe("refinement");
+    expect(whenTurnedOn({ ...idle, mode: "planning", pr_id: "pr" })).toBe("refinement");
+  });
+
+  it("implements a plan that was only approved", () => {
+    expect(whenTurnedOn({ ...idle, mode: "planning", plan_approved_at: "now" })).toBe("implement");
+    expect(whenTurnedOn({ ...idle, mode: "planning" })).toBeNull();
+  });
+
+  it("asks for the PR when the implementation stopped without one", () => {
+    expect(whenTurnedOn(idle)).toBe("nudge");
+  });
+
+  it("changes nothing in Discuss, in Refinement, or while something is going on", () => {
+    expect(whenTurnedOn({ ...idle, mode: "discuss", pr_id: "pr" })).toBeNull();
+    expect(whenTurnedOn({ ...idle, mode: "refinement", pr_id: "pr" })).toBeNull();
+    for (const status of ["running", "waiting_user", "interrupted", "error", "done_merged"] as const)
+      expect(whenTurnedOn({ ...idle, status, pr_id: "pr" })).toBeNull();
   });
 });
 
@@ -145,8 +176,44 @@ describe("what waits for the user", () => {
     expect(asks(off, command)).toBe(false);
   });
 
-  it("leaves other tools alone", () => {
-    expect(heldBack(off, "mcp__factory__update_pr_description", {})).toBeNull();
+  it.each([
+    "mcp__factory__update_pr_description",
+    "mcp__factory__request_review",
+    "mcp__plugin_github_github__create_pull_request",
+    "mcp__plugin_github_github__pull_request_review_write",
+    "mcp__plugin_github_github__push_files",
+    "mcp__plugin_github_github__mark_all_notifications_read",
+    "mcp__plugin_linear_linear__MergePullRequest",
+    "mcp__plugin_linear_linear__EnablePullRequestAutoMerge",
+  ])("is a tool that changes something on GitHub: %s", (tool) => {
+    expect(heldBack(off, tool, {})).not.toBeNull();
+    expect(heldBack(discuss, tool, {})).not.toBeNull();
+    expect(heldBack(on, tool, {})).toBeNull();
+  });
+
+  it.each([
+    "mcp__plugin_github_github__get_file_contents",
+    "mcp__plugin_github_github__pull_request_read",
+    "mcp__plugin_github_github__actions_list",
+    "mcp__plugin_github_github__search_code",
+    "mcp__plugin_linear_linear__GetPullRequestDiff",
+    "mcp__plugin_linear_linear__ListPullRequests",
+    "mcp__plugin_linear_linear__ListIssues",
+    "mcp__plugin_linear_linear__PostComment",
+    "Read",
+    "Edit",
+  ])("is not another tool: %s", (tool) => {
+    expect(heldBack(off, tool, {})).toBeNull();
+    expect(heldBack(discuss, tool, {})).toBeNull();
+  });
+
+  it("is a command that runs in the background too", () => {
+    expect(heldBack(off, "Monitor", { command: "gh pr merge 12" })).not.toBeNull();
+    expect(heldBack(discuss, "Monitor", { command: "git push" })).not.toBeNull();
+    expect(heldBack(off, "Monitor", { command: "gh pr checks 12 --watch" })).toBeNull();
+  });
+
+  it("is not a command that only mentions a push", () => {
     expect(heldBack(discuss, "Bash", {})).toBeNull();
     expect(asks(discuss, "git log --grep push && git stash push -m x")).toBe(false);
     expect(asks(discuss, "git status && pnpm vitest run push-notifications")).toBe(false);

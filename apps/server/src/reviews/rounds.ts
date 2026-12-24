@@ -470,10 +470,11 @@ async function postReview(rec: InteractionRecord, req: ReviewPostRequest, round:
 
 /** The commit the PR branched from, or null when git cannot tell (for example a deleted base branch). */
 async function mergeBase(repoPath: string, base: string, head: string): Promise<string | null> {
+  // A fetch that fails, for example because another review holds the lock, leaves the base from the last one.
+  await git(repoPath, ["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], {
+    timeoutMs: 300_000,
+  }).catch((err) => log.warn(`could not fetch ${base}`, errorMessage(err)));
   try {
-    await git(repoPath, ["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], {
-      timeoutMs: 300_000,
-    });
     return (await git(repoPath, ["merge-base", `refs/remotes/origin/${base}`, head])) || null;
   } catch (err) {
     log.warn(`no merge base with ${base}`, errorMessage(err));

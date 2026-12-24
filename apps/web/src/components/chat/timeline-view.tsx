@@ -106,7 +106,8 @@ function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
 function NodeView({ node, ctx }: { node: TimelineNode; ctx: Ctx }) {
   if (node.type === "tool") {
     const round = ctx.findings.get(node.toolUseId);
-    if (round && ctx.target.kind === "review") return <FindingsAt prId={ctx.target.id} roundId={round} />;
+    if (round && ctx.target.kind === "review")
+      return <FindingsAt prId={ctx.target.id} roundId={round} fallback={<ToolRow node={node} ctx={ctx} />} />;
     const name = node.call?.payload.name ?? "";
     if (START_TOOLS.has(name) && !node.result?.payload.isError) {
       const content = node.result?.payload.content;

@@ -73,7 +73,7 @@ export function ImplementLayout() {
       <section className="flex min-w-0 flex-1 flex-col bg-panel">
         <Outlet />
       </section>
-      <NewItemDialog workspaceId={workspaceId} open={creating} onOpenChange={setCreating} />
+      <NewItemDialog key={workspaceId} workspaceId={workspaceId} open={creating} onOpenChange={setCreating} />
     </div>
   );
 }

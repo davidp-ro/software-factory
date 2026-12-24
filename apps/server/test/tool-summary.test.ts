@@ -11,5 +11,11 @@ it("says what a factory tool is about to do", () => {
   expect(summarizeTool("mcp__factory__start_implementation", { description: "Find out why\nit fails" })).toBe(
     "Start work: Find out why",
   );
+  expect(summarizeTool("mcp__factory__update_pr_description", { title: null, body: "..." })).toBe(
+    "Update the PR description",
+  );
+  expect(summarizeTool("mcp__factory__request_review", { reviewers: ["ana", "bo"] })).toBe(
+    "Request a review from @ana, @bo",
+  );
   expect(summarizeTool("mcp__factory__list_work", {})).toBe("factory: list_work");
 });

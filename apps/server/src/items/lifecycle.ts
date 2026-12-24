@@ -50,6 +50,7 @@ import {
   BadRequest,
   cancelPendingInteractions,
   getItemRow,
+  getPrRow,
   getSettings,
   getWorkspace,
   type InteractionRecord,
@@ -65,9 +66,17 @@ import {
   userName,
 } from "../store";
 import { errorMessage, log, newId, now, parseJson, truncate } from "../util";
-import { afterImplementTurn, heldBack, modeAfterPrOpened, OPEN_PR_TOOL } from "./advance";
+import {
+  afterImplementTurn,
+  heldBack,
+  modeAfterPrOpened,
+  OPEN_PR_TOOL,
+  PR_DESCRIPTION_TOOL,
+  REQUEST_REVIEW_TOOL,
+  whenTurnedOn,
+} from "./advance";
 import { prDescriptionTool, withLinearFooter } from "./pr-description";
-import { REQUEST_REVIEW_TOOL, requestReviewPolicy, requestReviewTool } from "./reviewers";
+import { requestReviewPolicy, requestReviewTool } from "./reviewers";
 import {
   copyGlobs,
   createWorktree,
@@ -124,13 +133,16 @@ registerRole("build", {
         preset: "claude_code",
         append: buildContract(userName(), !!item?.linear_key),
       },
-      allowedTools: [OPEN_PR_TOOL, "mcp__factory__update_pr_description", ...(ws?.allowRules ?? [])],
+      allowedTools: [OPEN_PR_TOOL, PR_DESCRIPTION_TOOL, ...(ws?.allowRules ?? [])],
       mcpServers: { factory: buildTools(session) },
-      hooks: { PreToolUse: [{ matcher: `Bash|${OPEN_PR_TOOL}`, hooks: [waitForUser(session)] }] },
+      hooks: { PreToolUse: [{ hooks: [waitForUser(session)] }] },
     };
   },
-  policy: (session, toolName, input) =>
-    toolName === REQUEST_REVIEW_TOOL ? requestReviewPolicy(sessionItem(session), input) : null,
+  policy: (session, toolName, input) => {
+    const item = sessionItem(session);
+    if (toolName !== REQUEST_REVIEW_TOOL || !item || heldBack(item, toolName, input)) return null;
+    return requestReviewPolicy(item, input);
+  },
 });
 
 /** Turns what the item may not do by itself into an approval card. */
@@ -284,12 +296,14 @@ function syncLinear(item: ItemRow, target: "started" | "review") {
 async function useStageAgent(itemId: string, mode: Mode) {
   const item = getItemRow(itemId);
   const d = getSettings().defaults[mode];
-  if (item.agent_by_hand || (item.model === d.model && item.effort === d.effort)) return;
+  if (item.agent_by_hand) return;
   updateItem(itemId, { model: d.model, effort: d.effort });
+  // Build and refinement run in separate sessions, so either can still have an earlier stage's.
   const sid = mode === "refinement" ? item.refinement_session_id : item.session_id;
   if (!sid) return;
-  await supervisor.setModel(sid, d.model);
-  await supervisor.setEffort(sid, d.effort);
+  const session = getSessionRow(sid);
+  if (session.model !== d.model) await supervisor.setModel(sid, d.model);
+  if (session.effort !== d.effort) await supervisor.setEffort(sid, d.effort);
 }
 
 function startPrep(itemId: string) {
@@ -443,6 +457,7 @@ registerInteractionHandler("plan_approval", async (rec: InteractionRecord, respo
     setInteractionStatus(rec.id, "delivered", response);
     return;
   }
+  updateItem(itemId, { plan_approved_at: null });
   const feedback = `The user wants changes to the plan before approving it:\n\n${
     response.feedback?.trim() || "Please revise the plan."
   }`;
@@ -566,6 +581,11 @@ const TURN_FINISHED: Record<Mode, string> = {
   refinement: "refinement turn finished",
 };
 
+function askForPr(itemId: string, sessionId: string) {
+  updateItem(itemId, { status: "running", status_reason: null, nudged: 1 });
+  supervisor.send(sessionId, NO_PR_NUDGE, { source: "factory", background: true });
+}
+
 async function onBuildTurnEnd(session: SessionRow, result: SDKResultMessage) {
   const item = sessionItem(session);
   if (!item || item.session_id !== session.id || item.archived_at) return;
@@ -579,16 +599,15 @@ async function onBuildTurnEnd(session: SessionRow, result: SDKResultMessage) {
   }
 
   let { status, reason } = statusAfterTurn(item, result);
-  if (item.mode === "implement" && status === "idle") {
+  if (item.mode !== "planning" && status === "idle") {
     const found = await checkForPr(item).catch((e) => {
       log.warn("PR check failed", errorMessage(e));
       return false;
     });
     if (getItemRow(item.id).mode === "refinement") return;
-    const next = found ? "stop" : afterImplementTurn(item);
+    const next = found || item.mode !== "implement" ? "stop" : afterImplementTurn(item);
     if (next === "nudge") {
-      updateItem(item.id, { nudged: 1 });
-      supervisor.send(session.id, NO_PR_NUDGE, { source: "factory", background: true });
+      askForPr(item.id, session.id);
       return;
     }
     if (next === "ask_user") {
@@ -671,6 +690,19 @@ export async function sendItemMessage(itemId: string, textBody: string) {
   updateItem(itemId, { status: "running", status_reason: null });
 }
 
+/** Refinement is about a PR in review, so a draft stops being one. */
+async function readyForReview(prId: string, thread: ReturnType<typeof itemThread>) {
+  const pr = getPrRow(prId);
+  if (!pr.is_draft || pr.state !== "OPEN") return;
+  const ws = getWorkspace(pr.workspace_id);
+  try {
+    await markReady({ owner: ws.ghOwner, name: ws.ghRepo }, pr.number);
+    updatePr(prId, { is_draft: 0 });
+  } catch (err) {
+    notice(thread, "warn", "The PR is still a draft: GitHub did not mark it ready", errorMessage(err));
+  }
+}
+
 export async function switchMode(itemId: string, mode: Mode, when: "now" | "after_turn") {
   const item = getItemRow(itemId);
   if (item.mode === mode && !item.queued_mode) return;
@@ -687,6 +719,7 @@ export async function switchMode(itemId: string, mode: Mode, when: "now" | "afte
   const thread = itemThread(itemId);
   await useStageAgent(itemId, mode);
   if (mode === "refinement") {
+    await readyForReview(item.pr_id!, thread);
     updateItem(itemId, { mode, status: "watching", status_reason: null, queued_mode: null });
     notice(thread, "info", "Switched to Refinement. Watching the PR for feedback.");
     pollItemPrSoon(item.pr_id!);
@@ -694,7 +727,15 @@ export async function switchMode(itemId: string, mode: Mode, when: "now" | "afte
   }
   const buildSid = item.session_id!;
   await supervisor.setPermissionMode(buildSid, mode === "planning" ? "plan" : "auto");
-  updateItem(itemId, { mode, status: "running", status_reason: null, queued_mode: null, nudged: 0 });
+  updateItem(itemId, {
+    mode,
+    status: "running",
+    status_reason: null,
+    queued_mode: null,
+    nudged: 0,
+    // Going back to Planning reopens the plan.
+    ...(mode === "planning" ? { plan_approved_at: null } : {}),
+  });
   if (item.mode === "discuss") syncLinear(item, "started");
   supervisor.send(buildSid, switchMessage(mode, item), { source: "factory" });
 }
@@ -740,6 +781,11 @@ export async function updateItemSettings(
     if (patch.model) await supervisor.setModel(sid, patch.model);
     if (patch.effort) await supervisor.setEffort(sid, patch.effort);
   }
+  if (!patch.autoAdvance || item.auto_advance) return;
+  const next = whenTurnedOn(getItemRow(itemId));
+  if (next === "nudge") {
+    if (item.session_id) askForPr(itemId, item.session_id);
+  } else if (next) await switchMode(itemId, next, "now");
 }
 
 export async function archiveItem(itemId: string) {

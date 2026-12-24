@@ -77,6 +77,7 @@ const { respond } = await import("../src/agents/interactions");
 const { createInteraction, getItem, getItemRow, itemThread, threadEvents, updateItem, updateSettings } =
   await import("../src/store");
 const { createItem, onPrOpened, switchMode, updateItemSettings } = await import("../src/items/lifecycle");
+const { requestReviewPolicy } = await import("../src/items/reviewers");
 const { withLinearFooter } = await import("../src/items/pr-description");
 
 const PLANNING = { model: "opus", effort: "xhigh" } as const;
@@ -310,6 +311,16 @@ describe("approving a plan", () => {
     expect(h.planAnswer.message).toContain("Smaller steps");
     expect(getItem(id).planMd).toBeNull();
   });
+
+  it("no longer counts once the user wants another plan", async () => {
+    const { id, rec } = await planReady();
+    updateItem(id, { plan_md: "# Old", plan_approved_at: "now" });
+    await respond(rec.id, { kind: "plan_approval", decision: "feedback", feedback: "Smaller steps" });
+    expect(getItem(id).planApprovedAt).toBeNull();
+    updateItem(id, { mode: "implement", plan_approved_at: "now" });
+    await switchMode(id, "planning", "now");
+    expect(getItem(id).planApprovedAt).toBeNull();
+  });
 });
 
 describe("the end of a turn", () => {
@@ -331,6 +342,14 @@ describe("the end of a turn", () => {
     expect(h.send).not.toHaveBeenCalled();
     expect(getItem(id)).toMatchObject({ status: "idle", mode: "implement" });
     expect(h.notify).toHaveBeenCalled();
+  });
+
+  it("in Discuss: picks up a PR the agent opened from the command line", async () => {
+    const { id } = await started();
+    h.prForBranch.mockResolvedValue({ number: 5, state: "OPEN" });
+    await endTurn(id);
+    expect(getItem(id)).toMatchObject({ mode: "discuss", status: "idle" });
+    expect(getItem(id).pr?.number).toBe(5);
   });
 
   it("in Discuss: never moves on, even with auto-advance on", async () => {
@@ -379,7 +398,8 @@ describe("when the PR opens", () => {
     const { id } = await started();
     updateItem(id, { mode: "implement" });
     const session = getSessionRow(getItemRow(id).session_id!);
-    const [{ hooks }] = h.roles.get("build").options(session).hooks.PreToolUse;
+    const [{ matcher, hooks }] = h.roles.get("build").options(session).hooks.PreToolUse;
+    expect(matcher).toBeUndefined();
     const decide = async (tool_name: string, tool_input: object) =>
       (await hooks[0]({ hook_event_name: "PreToolUse", tool_name, tool_input })).hookSpecificOutput
         ?.permissionDecision;
@@ -388,6 +408,61 @@ describe("when the PR opens", () => {
     expect(await decide("Bash", { command: "git push" })).toBeUndefined();
     await updateItemSettings(id, { autoAdvance: true });
     expect(await decide("mcp__factory__open_pr", { title: "x" })).toBeUndefined();
+  });
+
+  it("asks before requesting a review from someone already on the PR while auto-advance is off", async () => {
+    const { id } = await started();
+    updateItem(id, { mode: "implement" });
+    await onPrOpened(id, 5);
+    db.prepare("UPDATE prs SET reviewers_json = ?").run(
+      JSON.stringify([{ login: "ana", state: null, requested: false }]),
+    );
+    const session = getSessionRow(getItemRow(id).session_id!);
+    const input = { reviewers: ["ana"] };
+    expect(requestReviewPolicy(getItemRow(id), input)?.behavior).toBe("allow");
+    const decide = () => h.roles.get("build").policy(session, "mcp__factory__request_review", input);
+    expect(decide()).toBeNull();
+    updateItem(id, { auto_advance: 1 });
+    expect(decide()?.behavior).toBe("allow");
+  });
+});
+
+describe("turning auto-advance on", () => {
+  /** An item that waits between two stages. */
+  async function waiting(patch: Parameters<typeof updateItem>[1]) {
+    const { id } = await started();
+    updateItem(id, { status: "idle", ...patch });
+    return id;
+  }
+
+  it("implements a plan that was only approved", async () => {
+    const id = await waiting({ mode: "planning", plan_md: "# Plan", plan_approved_at: "now" });
+    await updateItemSettings(id, { autoAdvance: true });
+    expect(getItem(id)).toMatchObject({ mode: "implement", status: "running", ...IMPLEMENT });
+    expect(lastMessage()).toContain("Implement the current plan");
+  });
+
+  it("starts refinement on a PR that is already open", async () => {
+    const id = await waiting({ mode: "implement" });
+    await onPrOpened(id, 5);
+    await updateItemSettings(id, { autoAdvance: true });
+    expect(getItem(id)).toMatchObject({ mode: "refinement", status: "watching" });
+  });
+
+  it("asks for the PR an implementation stopped without", async () => {
+    const id = await waiting({ mode: "implement" });
+    await updateItemSettings(id, { autoAdvance: true });
+    expect(lastMessage()).toContain("without an open pull request");
+    expect(getItem(id).status).toBe("running");
+    await endTurn(id);
+    expect(getItem(id).status).toBe("waiting_user");
+  });
+
+  it("does nothing when it was on already, or for another setting", async () => {
+    const id = await waiting({ mode: "implement", auto_advance: 1 });
+    await updateItemSettings(id, { autoAdvance: true });
+    await updateItemSettings(id, { effort: "low" });
+    expect(h.send).not.toHaveBeenCalled();
   });
 });
 
@@ -417,6 +492,33 @@ describe("switching stage by hand", () => {
   });
 });
 
+describe("starting refinement by hand", () => {
+  async function withDraft() {
+    h.draft = true;
+    const { id } = await started();
+    updateItem(id, { mode: "implement" });
+    await onPrOpened(id, 5);
+    return id;
+  }
+
+  it("marks a draft PR ready for review", async () => {
+    const id = await withDraft();
+    await switchMode(id, "refinement", "now");
+    expect(h.markReady).toHaveBeenCalledWith({ owner: "o", name: "r" }, 5);
+    expect(getItem(id)).toMatchObject({ mode: "refinement", status: "watching" });
+    expect(getItem(id).pr?.isDraft).toBe(false);
+  });
+
+  it("goes ahead and says so when GitHub refuses", async () => {
+    const id = await withDraft();
+    h.markReady.mockRejectedValueOnce(new Error("no permission"));
+    await switchMode(id, "refinement", "now");
+    expect(getItem(id)).toMatchObject({ mode: "refinement", status: "watching" });
+    expect(getItem(id).pr?.isDraft).toBe(true);
+    expect(notices(id)).toContain("still a draft");
+  });
+});
+
 describe("the model and effort of each stage", () => {
   it("follow the stage's default", async () => {
     const { id } = await started();
@@ -437,6 +539,15 @@ describe("the model and effort of each stage", () => {
     updateItem(id, { auto_advance: 1 });
     await onPrOpened(id, 5);
     expect(getItem(id)).toMatchObject({ mode: "refinement", effort: "max" });
+  });
+
+  it("reach a session that ran with other ones, even when the item already has them", async () => {
+    const { id } = await started();
+    updateItem(id, { mode: "planning", ...IMPLEMENT });
+    const sid = getItemRow(id).session_id;
+    await switchMode(id, "implement", "now");
+    expect(h.setModel).toHaveBeenCalledWith(sid, IMPLEMENT.model);
+    expect(h.setEffort).toHaveBeenCalledWith(sid, IMPLEMENT.effort);
   });
 
   it("are not fixed by flipping auto-advance", async () => {

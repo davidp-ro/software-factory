@@ -32,6 +32,12 @@ export function summarizeTool(name: string, input: any): string {
   if (name === "WebFetch") return `WebFetch: ${input.url ?? ""}`;
   if (name === "WebSearch") return `WebSearch: ${input.query ?? ""}`;
   if (name === "mcp__factory__open_pr") return `Open PR: ${input.title ?? ""}`;
+  if (name === "mcp__factory__update_pr_description") return "Update the PR description";
+  if (name === "mcp__factory__request_review")
+    return `Request a review from ${[input.reviewers ?? []]
+      .flat()
+      .map((r) => `@${r}`)
+      .join(", ")}`;
   if (name === "mcp__factory__start_implementation")
     return `Start work: ${String(input.linear ?? input.description ?? "").split("\n")[0]}`;
   if (name.startsWith("mcp__")) return name.replace(/^mcp__/, "").replace(/__/g, ": ");

@@ -115,8 +115,10 @@ Factory tools (server-executed, zod-validated): `open_pr`, `pr_reply_thread`, `p
    |---|---|---|
    | Plan approved | Implements | Waits in Planning with the plan saved |
    | Implement turn ends without a PR | One nudge, then waits for you | Goes idle |
-   | Agent calls `open_pr`, or `gh` for anything but reading | Runs | Approval card first |
+   | Agent opens a PR or changes anything else on GitHub, through the factory's tools, `gh` or another MCP server | Runs | Approval card first |
    | PR open | Refinement | Stays; feedback collects until you pick Refinement |
+
+   Turning it on moves an idle item from where it waits: an open PR goes to Refinement, an approved plan gets implemented, and an implementation without a PR is asked for one.
 
 8. **Controls:** send a message at any time (queued into the running turn), Stop, switch mode now or after the current turn, switch model and effort live.
 

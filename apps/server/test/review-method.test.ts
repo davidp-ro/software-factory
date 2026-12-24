@@ -117,6 +117,15 @@ describe("a superpowers round", () => {
     expect(await kickoff()).toContain("BASE_SHA: not available");
   });
 
+  it("uses the base branch it already has when another review is fetching it", async () => {
+    h.git.mockImplementation(async (_cwd: string, args: string[]) => {
+      if (args[0] === "fetch") throw new Error("cannot lock ref");
+      return args[0] === "merge-base" ? "base111" : "";
+    });
+    startReview(PR);
+    expect(await kickoff()).toContain("BASE_SHA: base111");
+  });
+
   it("starts an incremental round at the last reviewed commit", async () => {
     const first = startReview(PR);
     await kickoff();

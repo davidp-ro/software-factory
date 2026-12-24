@@ -20,9 +20,24 @@ interface FactoryAsk {
 
 /** The factory's own tools, asked about by what they do instead of by their name and input. */
 function factoryAsk(req: ToolApprovalRequest): FactoryAsk | null {
+  if (req.toolName === "mcp__factory__request_review") {
+    const reviewers = [(req.input as { reviewers?: string | string[] }).reviewers ?? []].flat();
+    return {
+      title: "Request a review?",
+      allow: "Request review",
+      subject: reviewers.map((r) => `@${r}`).join(", "),
+    };
+  }
   const input = req.input as Record<string, string | undefined>;
   if (req.toolName === "mcp__factory__open_pr")
     return { title: "Open this PR?", allow: "Open PR", subject: input.title, body: input.body };
+  if (req.toolName === "mcp__factory__update_pr_description")
+    return {
+      title: "Change the PR description?",
+      allow: "Change it",
+      subject: input.title ?? undefined,
+      body: input.body,
+    };
   if (req.toolName === "mcp__factory__start_implementation") {
     const startIn = (input.startIn as StartMode) ?? (input.linear ? "planning" : "discuss");
     return {

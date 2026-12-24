@@ -21,13 +21,9 @@ import {
   marker,
 } from "../github/feedback";
 import { pollItemPrSoon } from "../github/poller";
+import { PR_DESCRIPTION_TOOL, REQUEST_REVIEW_TOOL } from "../items/advance";
 import { prDescriptionTool } from "../items/pr-description";
-import {
-  REQUEST_REVIEW_TOOL,
-  requestReviewPolicy,
-  requestReviewTool,
-  rerequestAfterBatch,
-} from "../items/reviewers";
+import { requestReviewPolicy, requestReviewTool, rerequestAfterBatch } from "../items/reviewers";
 import { notify, threadPath } from "../notify";
 import {
   getItemRow,
@@ -118,7 +114,7 @@ registerRole("refinement", {
       allowedTools: [
         "mcp__factory__pr_reply_thread",
         "mcp__factory__pr_post_overview",
-        "mcp__factory__update_pr_description",
+        PR_DESCRIPTION_TOOL,
         ...(ws?.allowRules ?? []),
       ],
       mcpServers: { factory: refinementTools(session) },

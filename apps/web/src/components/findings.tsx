@@ -1,6 +1,7 @@
 import type { Finding, ReviewRound } from "@sf/shared";
 import { ChevronRight, ListChecks } from "lucide-react";
-import { createContext, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { draftRequest } from "../lib/findings";
 import { cx, lineRange } from "../lib/format";
 import { useReviewDetail } from "../lib/queries";
 import { SEVERITY_TONE, VERDICT_LABEL } from "../lib/status";
@@ -16,23 +17,20 @@ export const DraftContext = createContext<((text: string) => void) | null>(null)
 
 const OPEN: ReviewRound["status"][] = ["findings_ready", "chatting", "awaiting_confirm"];
 
-/** "finding 3", "findings 1, 2 and 4" */
-function numbers(ns: number[]): string {
-  const last = ns.at(-1);
-  return ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${last}` : `${last}`;
-}
-
-export function draftRequest(picked: number[], left: number[]): string {
-  if (left.length === 0) return "Draft the review with all findings.";
-  const what = picked.length > 1 ? "findings" : "finding";
-  return `Draft the review with ${what} ${numbers(picked)}. Leave out ${numbers(left)}.`;
-}
-
-/** A round's findings, shown where the agent reported them. */
-export function FindingsAt({ prId, roundId }: { prId: string; roundId: string }) {
-  const { data } = useReviewDetail(prId);
+/** A round's findings, shown where the agent reported them, or the fallback when there is no such round. */
+export function FindingsAt({
+  prId,
+  roundId,
+  fallback,
+}: {
+  prId: string;
+  roundId: string;
+  fallback: ReactNode;
+}) {
+  const { data, isPending } = useReviewDetail(prId);
+  if (isPending) return null;
   const round = data?.rounds.find((r) => r.id === roundId);
-  if (!data || !round) return null;
+  if (!data || !round) return fallback;
   return <FindingsCard round={round} findings={data.findings.filter((f) => f.roundId === roundId)} />;
 }
 

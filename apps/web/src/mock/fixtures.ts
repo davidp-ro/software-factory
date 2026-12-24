@@ -1804,7 +1804,7 @@ export const chats: Chat[] = [
       S,
       "assistant_text",
       {
-        text: "One commit: `4be19d2`, *Stream large CSV exports*. The download now goes through `showSaveFilePicker` in `src/export/download.ts`, which Safari does not support.",
+        text: "One commit: `4be19d2`, *Stream large CSV exports*. The button now waits for the whole export before it calls `window.open`, and Safari blocks that as a popup.",
         parent: null,
       },
       15,

@@ -1,6 +1,6 @@
 import { START_MODES, type StartMode } from "@sf/shared";
 import { useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { Spinner } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
@@ -39,22 +39,9 @@ export function NewItemDialog({
   const [source, setSource] = useState<Source>("ticket");
   const [linear, setLinear] = useState("");
   const [description, setDescription] = useState("");
-  const [picked, setPicked] = useState<{ startIn?: StartMode; autoAdvance?: boolean }>({});
-  const [base, setBase] = useState<string | undefined>();
+  const [picked, setPicked] = useState<{ startIn?: StartMode; autoAdvance?: boolean; base?: string }>({});
   const [saving, setSaving] = useState(false);
   const branches = useBranches(open ? workspaceId : undefined);
-
-  useEffect(() => {
-    if (!open) return;
-    setLinear("");
-    setDescription("");
-    setPicked({});
-  }, [open]);
-
-  const defaultBase = workspace?.defaultBase;
-  useEffect(() => {
-    if (open) setBase(defaultBase);
-  }, [open, defaultBase]);
 
   const branchOptions = (branches.data ?? (workspace ? [workspace.defaultBase] : [])).map((b) => ({
     value: b,
@@ -62,7 +49,7 @@ export function NewItemDialog({
     hint: b === workspace?.defaultBase ? "default" : undefined,
   }));
 
-  const { startIn, autoAdvance } = { ...DEFAULTS[source], ...picked };
+  const { startIn, autoAdvance, base } = { ...DEFAULTS[source], base: workspace?.defaultBase, ...picked };
   const ready = source === "ticket" ? linear.trim() !== "" : description.trim() !== "";
 
   const submit = async () => {
@@ -78,6 +65,10 @@ export function NewItemDialog({
         baseBranch: base,
       });
       onOpenChange(false);
+      // Kept until here, so closing the dialog by accident loses nothing.
+      setLinear("");
+      setDescription("");
+      setPicked({});
       if (item?.id) {
         upsertItem(item);
         void navigate({ to: "/w/$workspaceId/implement/$itemId", params: { workspaceId, itemId: item.id } });
@@ -174,7 +165,7 @@ export function NewItemDialog({
           <Select
             mono
             value={base}
-            onChange={setBase}
+            onChange={(v) => setPicked({ ...picked, base: v })}
             options={branchOptions}
             ariaLabel="Base branch"
             placeholder={branches.isPending ? "Loading branches" : "Pick a branch"}

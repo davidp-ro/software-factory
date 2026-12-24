@@ -1,4 +1,3 @@
-import type { ComponentProps } from "react";
 import { cx } from "../../lib/format";
 
 /** A row of buttons where one is picked. */
@@ -8,20 +7,15 @@ export function Segmented<T extends string>({
   options,
   onChange,
   disabled,
-  ...rest
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string; className?: string }[];
+  options: { value: T; label: string }[];
   onChange: (value: T) => void;
   disabled?: boolean;
-} & Omit<ComponentProps<"fieldset">, "onChange">) {
+}) {
   return (
-    <fieldset
-      aria-label={label}
-      className="flex w-fit rounded-md border border-line bg-sunken p-0.5"
-      {...rest}
-    >
+    <fieldset aria-label={label} className="flex w-fit rounded-md border border-line bg-sunken p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -32,7 +26,6 @@ export function Segmented<T extends string>({
           className={cx(
             "h-6 rounded px-2.5 text-xs",
             o.value === value ? "bg-raised font-medium text-fg shadow-sm" : "text-muted hover:text-fg",
-            o.className,
           )}
         >
           {o.label}
