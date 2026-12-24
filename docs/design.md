@@ -115,7 +115,7 @@ Factory tools (server-executed, zod-validated): `open_pr`, `pr_reply_thread`, `p
 - **Start review (button only):** fetch `pull/<n>/head` into a detached review worktree (a ref is kept per round so force-pushed commits stay diffable). The reviewer gets a diff annotated with line labels and calls `report_findings` with `{severity, title, body, path, side, startLine, line, quotedCode}` per item. Findings show as a numbered list with code context.
 - **Chat:** you reply in natural language ("post 1, 3 and 5, soften 3, request changes"). The agent calls `propose_review({event, body, comments})`.
 - **Confirm card:** the server validates every comment against GitHub's own patch for the pinned commit, re-anchors by quoted code when a line is off, and folds what cannot be anchored into the body with a permalink. The card shows that post-repair payload, flagged where repaired. **Post** is a server action (idempotent, works even if the agent process is gone) that re-checks the head SHA and submits one atomic review. **Cancel** or a new proposal returns to chat.
-- **After posting:** **New round** resumes the session with a digest of prior findings, the diff since the last reviewed SHA, and the outcome of posted threads. **New round (start fresh)** starts a new session with none of that.
+- **After posting:** **New round** resumes the session with a digest of prior findings, the diff since the last reviewed SHA, and the outcome of posted threads. **Start fresh** starts a new session with none of that.
 
 ### Overview, notifications, settings
 

@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { ModelOption } from "@sf/shared";
+import { claudeDir } from "./agents/plugins";
 import { childEnv } from "./exec";
 import { kvGet, kvSet } from "./store";
 import { errorMessage, log } from "./util";
@@ -39,9 +39,8 @@ export async function refreshModels() {
 }
 
 export async function refreshPlugins() {
-  const dir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
   try {
-    const data = JSON.parse(await readFile(join(dir, "plugins", "installed_plugins.json"), "utf8")) as {
+    const data = JSON.parse(await readFile(join(claudeDir, "plugins", "installed_plugins.json"), "utf8")) as {
       plugins?: Record<string, unknown>;
     };
     plugins = Object.keys(data.plugins ?? {}).sort();

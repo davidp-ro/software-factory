@@ -32,7 +32,18 @@ describe("tokenize", () => {
     "a # b",
     "cat ~/x",
     "'open",
+    String.raw`echo "a\\$(id)"`,
+    String.raw`echo "a\\"$(id)`,
+    String.raw`echo "open\"`,
   ])("rejects %s", (cmd) => expect(tokenize(cmd)).toBeNull());
+
+  it("reads backslashes in double quotes the way the shell does", () => {
+    const word = (cmd: string) => (tokenize(cmd)?.[1] as { word: string } | undefined)?.word;
+    expect(word(String.raw`grep "^###\|^## "`)).toBe(String.raw`^###\|^## `);
+    expect(word(String.raw`grep "say \"hi\""`)).toBe('say "hi"');
+    expect(word(String.raw`grep "a\\b"`)).toBe(String.raw`a\b`);
+    expect(word(String.raw`grep "cost \$5"`)).toBe("cost $5");
+  });
 });
 
 describe("isReadOnlyCommand", () => {
@@ -52,6 +63,11 @@ describe("isReadOnlyCommand", () => {
     "sort -k2 -t, a.csv | uniq -c",
     "git log --pretty=format:%h --date=short",
     "rg -g '*.ts' -C 3 foo src",
+    String.raw`grep -n "^###\|^## " /ctx/pr-1/r1.discussion.md | head -80`,
+    'git grep -n -A8 "isLastAttempt"',
+    "git diff -U10 main...HEAD",
+    "git -C /wt/review-pr-7 diff --stat main..HEAD",
+    "git -C packages/api log --oneline -3",
   ])("allows %s", (cmd) => expect(ro(cmd)).toBe(true));
 
   it.each([
@@ -61,6 +77,15 @@ describe("isReadOnlyCommand", () => {
     "git log & rm -rf .",
     "git push origin HEAD",
     "git -c core.pager=sh log",
+    "git -C /etc log",
+    "git -C .. log",
+    "git -C /wt/review-pr-7 push origin HEAD",
+    "git -C /wt/review-pr-7 -c core.pager=sh log",
+    "git -C",
+    "git -C /ctx/pr-1 log",
+    "cd /ctx/pr-1 && git show HEAD:secrets",
+    "git grep -O3 foo",
+    String.raw`cat "/etc/\passwd"`,
     "git branch -D main",
     "git diff --output=/tmp/x",
     "git diff --no-index /etc/passwd a",

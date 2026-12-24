@@ -56,6 +56,24 @@ export function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boo
 
 type Token = { op: string } | { word: string };
 
+/** The text of a double-quoted string starting after its quote, or null when it is open or gets expanded. */
+function doubleQuoted(command: string, start: number): { text: string; end: number } | null {
+  let text = "";
+  for (let i = start; i < command.length; i++) {
+    const c = command[i]!;
+    if (c === '"') return { text, end: i };
+    if (c === "$" || c === "`" || c === "!") return null;
+    const next = command[i + 1];
+    // A backslash only escapes these here; before anything else it is an ordinary character.
+    if (c === "\\" && next !== undefined && '$`"\\'.includes(next)) {
+      text += next;
+      i++;
+    } else if (c === "\\" && (next === "\n" || next === "!")) return null;
+    else text += c;
+  }
+  return null;
+}
+
 /**
  * Splits a command into words and the operators `|`, `||`, `&&`, `;`. Returns null for anything else the
  * shell would interpret: expansions, redirects, subshells, background jobs, globs, escapes, comments.
@@ -78,13 +96,11 @@ export function tokenize(command: string): Token[] | null {
       inWord = true;
       i = end;
     } else if (c === '"') {
-      const end = command.indexOf('"', i + 1);
-      if (end < 0) return null;
-      const body = command.slice(i + 1, end);
-      if (/[$`\\!]/.test(body)) return null;
-      word += body;
+      const quoted = doubleQuoted(command, i + 1);
+      if (!quoted) return null;
+      word += quoted.text;
       inWord = true;
-      i = end;
+      i = quoted.end;
     } else if (c === " " || c === "\t") {
       flush();
     } else if (c === "\n" || c === ";") {
@@ -323,7 +339,11 @@ function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string):
     const cluster = a.slice(1);
     for (let k = 0; k < cluster.length; k++) {
       const ch = cluster[k]!;
-      if (spec.short?.includes(ch)) continue;
+      if (spec.short?.includes(ch)) {
+        // A number attached to a flag, like -A8 or -U10
+        if (spec.numeric) while (/\d/.test(cluster[k + 1] ?? "")) k++;
+        continue;
+      }
       if (spec.shortArg?.includes(ch)) {
         if (k === cluster.length - 1) {
           const value = args[++i];
@@ -348,6 +368,13 @@ function allowedPositional(word: string, roots: ReviewRoots, cwd: string): boole
 function commandOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
   const [cmd, ...args] = argv as [string, ...string[]];
   if (cmd === "git") {
+    if (args[0] === "-C") {
+      const dir = args[1];
+      if (!dir || !allowedPath(dir, roots, cwd)) return false;
+      return commandOk(["git", ...args.slice(2)], roots, resolve(cwd, dir));
+    }
+    // Only the checkout: elsewhere git would read whatever repository happens to contain the folder.
+    if (!inside(realish(roots.cwd), realish(cwd))) return false;
     const [sub, ...rest] = args;
     if (sub === "branch") {
       // Listing only: a positional name would create a branch unless it is a --list pattern or --contains commit.

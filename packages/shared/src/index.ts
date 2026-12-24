@@ -169,11 +169,19 @@ export interface ReviewDraft {
   warnings: string[];
 }
 
+/** How a round reviews: one agent on its own, or superpowers' code review skill with a separate reviewer. */
+export type ReviewMethod = "standard" | "superpowers";
+
+/** The superpowers plugin among installed plugin ids, whichever marketplace it came from. */
+export const superpowersPlugin = (installed: string[]): string | null =>
+  installed.find((id) => id.startsWith("superpowers@")) ?? null;
+
 export interface ReviewRound {
   id: string;
   prId: string;
   roundNo: number;
   kind: "initial" | "incremental" | "fresh";
+  method: ReviewMethod;
   status: ReviewStatus;
   sessionId: string | null;
   baseSha: string | null;
@@ -444,6 +452,8 @@ export interface Settings {
   batch: { quietSec: number; capSec: number; checksWaitCapSec: number };
   guards: { maxAgentRepliesPerThread: number; maxBotOnlyBatches: number; maxSameCheckFailures: number };
   bots: { actionable: string[]; ignored: string[] };
+  /** Review other people's PRs with superpowers' code review skill, unless a round says otherwise. */
+  superpowersReviews: boolean;
   /** After refinement addresses someone's feedback, ask them to review again. */
   rerequestReviews: boolean;
   notifications: boolean;
@@ -514,7 +524,9 @@ export const UpdateItemBody = z.object({
 export const SwitchModeBody = z.object({ mode: z.enum(MODES), when: z.enum(["now", "after_turn"]) });
 export const SendMessageBody = z.object({ text: z.string().min(1) });
 export const AddReviewBody = z.object({ workspaceId: z.string(), pr: z.string().min(1) });
-export const NewRoundBody = z.object({ fresh: z.boolean() });
+/** `superpowers` picks the review method for this round; left out, the setting decides. */
+export const StartReviewBody = z.object({ superpowers: z.boolean().optional() });
+export const NewRoundBody = z.object({ fresh: z.boolean(), superpowers: z.boolean().optional() });
 export const CreateChatBody = z.object({ workspaceId: z.string(), text: z.string().min(1) });
 export const UpdateChatBody = UpdateItemBody;
 export const OpenBody = z.object({
@@ -540,6 +552,8 @@ export type CreateItemBody = z.infer<typeof CreateItemBody>;
 export type UpdateItemBody = z.infer<typeof UpdateItemBody>;
 export type SwitchModeBody = z.infer<typeof SwitchModeBody>;
 export type AddReviewBody = z.infer<typeof AddReviewBody>;
+export type StartReviewBody = z.infer<typeof StartReviewBody>;
+export type NewRoundBody = z.infer<typeof NewRoundBody>;
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 export type UpdateChatBody = z.infer<typeof UpdateChatBody>;
 export type OpenBody = z.infer<typeof OpenBody>;

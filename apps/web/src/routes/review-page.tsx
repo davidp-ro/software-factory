@@ -6,6 +6,7 @@ import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
 import { InlineCode, Markdown } from "../components/markdown";
 import { copy, DismissReviewDialog, fileEntries, ReviewMenu } from "../components/menus";
+import { SuperpowersSwitch, useSuperpowers } from "../components/review-method";
 import { Chip, EmptyState, ExtLink, Lamp, Spinner, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { ContextMenu, type MenuEntry } from "../components/ui/context-menu";
@@ -107,7 +108,8 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
 }
 
 function StartReview({ pr }: { pr: ReviewPr }) {
-  const start = useAction(() => api.startReview(pr.id));
+  const superpowers = useSuperpowers();
+  const start = useAction(() => api.startReview(pr.id, { superpowers: superpowers.on }));
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
       <div className="max-w-md">
@@ -121,6 +123,7 @@ function StartReview({ pr }: { pr: ReviewPr }) {
         {start.pending ? <Spinner /> : <Play size={14} fill="currentColor" />}
         Start review
       </Button>
+      <SuperpowersSwitch state={superpowers} />
     </div>
   );
 }
@@ -128,7 +131,8 @@ function StartReview({ pr }: { pr: ReviewPr }) {
 const ENDED: ReviewRound["status"][] = ["posted", "failed", "interrupted", "cancelled"];
 
 function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
-  const newRound = useAction((fresh: boolean) => api.newRound(pr.id, fresh));
+  const superpowers = useSuperpowers();
+  const newRound = useAction((fresh: boolean) => api.newRound(pr.id, { fresh, superpowers: superpowers.on }));
   if (!ENDED.includes(round.status) || pr.agentRunning) return null;
   const posted = round.status === "posted";
   return (
@@ -152,7 +156,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
             )}
             <span className="text-muted">{formatDateTime(round.postedAt)}</span>
             {round.postedUrl && (
-              <ExtLink href={round.postedUrl} className="ml-2 text-impl">
+              <ExtLink href={round.postedUrl} className="ml-2 whitespace-nowrap text-impl">
                 View on GitHub
               </ExtLink>
             )}
@@ -166,6 +170,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
           </>
         )}
       </div>
+      <SuperpowersSwitch state={superpowers} />
       <Button
         size="sm"
         variant="primary"
@@ -180,7 +185,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
         onClick={() => void newRound.run(true)}
         title="Review the whole PR again without the previous round's context"
       >
-        <RotateCcw size={12} /> New round (start fresh)
+        <RotateCcw size={12} /> Start fresh
       </Button>
     </div>
   );
@@ -207,6 +212,7 @@ function FindingsCard({ round, findings }: { round: ReviewRound; findings: Findi
       title={`Round ${round.roundNo} findings`}
       meta={
         <span className="flex items-center gap-2">
+          {round.method === "superpowers" && <span>with superpowers</span>}
           {round.suggestedVerdict && (
             <span>
               suggests <span className="text-fg">{VERDICT_LABEL[round.suggestedVerdict]}</span>
@@ -299,7 +305,10 @@ function RoundHistory({ rounds, findings }: { rounds: ReviewRound[]; findings: F
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span className="font-medium">Round {r.roundNo}</span>
-              <span className="text-2xs text-faint">{r.kind}</span>
+              <span className="text-2xs text-faint">
+                {r.kind}
+                {r.method === "superpowers" && ", with superpowers"}
+              </span>
               <StatusText tone={status.tone} label={status.label} />
               {r.postedVerdict && (
                 <Chip tone={VERDICT_TONE[r.postedVerdict]}>{VERDICT_LABEL[r.postedVerdict]}</Chip>

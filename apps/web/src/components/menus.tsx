@@ -168,7 +168,7 @@ export function ReviewMenu({ pr, children }: { pr: ReviewPr; children: ReactElem
       !pr.agentRunning && {
         label: "Review the latest changes",
         icon: <RotateCcw size={13} />,
-        onSelect: () => run(api.newRound(pr.id, false)),
+        onSelect: () => run(api.newRound(pr.id, { fresh: false })),
       },
     pr.agentRunning && {
       label: "Stop agent",

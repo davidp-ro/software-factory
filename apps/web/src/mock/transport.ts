@@ -263,7 +263,11 @@ function respond(id: string, body: InteractionResponse) {
   }
 }
 
-async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
+async function runReviewRound(
+  pr: ReviewPr,
+  kind: ReviewRound["kind"],
+  superpowers = db.settings.superpowersReviews,
+) {
   const list = db.rounds[pr.id] ?? [];
   db.rounds[pr.id] = list;
   const round: ReviewRound = {
@@ -271,6 +275,7 @@ async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
     prId: pr.id,
     roundNo: list.length + 1,
     kind,
+    method: superpowers ? "superpowers" : "standard",
     status: "reviewing",
     sessionId: uid("rsess"),
     baseSha: pr.headSha,
@@ -700,10 +705,10 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/reviews\/([^/]+)\/start$/,
-    ([id]) => {
+    ([id], body: { superpowers?: boolean }) => {
       const pr = findReview(id!);
       if (pr.latestRound) throw new ApiError("A review round already exists", 409);
-      void runReviewRound(pr, "initial");
+      void runReviewRound(pr, "initial", body.superpowers);
       return { ok: true };
     },
   ],
@@ -718,8 +723,8 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/reviews\/([^/]+)\/new-round$/,
-    ([id], body: { fresh: boolean }) => {
-      void runReviewRound(findReview(id!), body.fresh ? "fresh" : "incremental");
+    ([id], body: { fresh: boolean; superpowers?: boolean }) => {
+      void runReviewRound(findReview(id!), body.fresh ? "fresh" : "incremental", body.superpowers);
       return { ok: true };
     },
   ],

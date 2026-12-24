@@ -47,6 +47,7 @@ export const installedPlugins = [
   "figma@claude-plugins-official",
   "slack@claude-plugins-official",
   "frontend-design@claude-plugins-official",
+  "superpowers@claude-plugins-official",
 ];
 
 export const settings: Settings = {
@@ -59,12 +60,13 @@ export const settings: Settings = {
     chat: { model: "claude-sonnet-4-6", effort: "medium" },
   },
   userName: "",
-  pluginDenylist: ["slack@claude-plugins-official"],
+  pluginDenylist: ["slack@claude-plugins-official", "superpowers@claude-plugins-official"],
   maxConcurrentTurns: 3,
   pauseBackgroundAbovePct: 85,
   poll: { inboxSec: 120, prHotSec: 60, prWarmSec: 300, prColdSec: 1800 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 900 },
   guards: { maxAgentRepliesPerThread: 6, maxBotOnlyBatches: 3, maxSameCheckFailures: 3 },
+  superpowersReviews: true,
   rerequestReviews: true,
   bots: {
     actionable: ["coderabbitai[bot]", "github-advanced-security[bot]"],
@@ -1144,6 +1146,7 @@ function round(
 ): ReviewRound {
   return {
     kind: "initial",
+    method: "standard",
     sessionId: "rsess_1",
     baseSha: "a1b2c3d4e5",
     headSha: "f6e7d8c9b0",
@@ -1176,6 +1179,7 @@ export const rounds: Record<string, ReviewRound[]> = {
       prId: "pr_1296",
       roundNo: 2,
       kind: "incremental",
+      method: "superpowers",
       status: "awaiting_confirm",
       summary:
         "The preload fixes the default listing, but `include=owner` still triggers per-project queries. Also needs an index for the new join.",

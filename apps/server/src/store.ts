@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   poll: { inboxSec: 120, prHotSec: 30, prWarmSec: 60, prColdSec: 300 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 1200 },
   guards: { maxAgentRepliesPerThread: 2, maxBotOnlyBatches: 5, maxSameCheckFailures: 3 },
+  superpowersReviews: true,
   rerequestReviews: true,
   bots: {
     actionable: [
@@ -377,6 +378,7 @@ type RoundRow = {
   pr_id: string;
   round_no: number;
   kind: ReviewRound["kind"];
+  method: ReviewRound["method"];
   status: ReviewStatus;
   session_id: string | null;
   base_sha: string | null;
@@ -398,6 +400,7 @@ function mapRound(r: RoundRow): ReviewRound {
     prId: r.pr_id,
     roundNo: r.round_no,
     kind: r.kind,
+    method: r.method,
     status: r.status,
     sessionId: r.session_id,
     baseSha: r.base_sha,

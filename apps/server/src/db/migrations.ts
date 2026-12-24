@@ -239,4 +239,7 @@ export const migrations: string[] = [
   /* sql */ `
   ALTER TABLE prs ADD COLUMN reviewers_json TEXT;
   `,
+  /* sql */ `
+  ALTER TABLE review_rounds ADD COLUMN method TEXT NOT NULL DEFAULT 'standard';
+  `,
 ];
