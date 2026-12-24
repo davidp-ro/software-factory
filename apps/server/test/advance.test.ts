@@ -91,6 +91,7 @@ describe("what waits for the user", () => {
     "gh pr view $(gh pr create)",
     "echo x\n>/dev/null gh pr create",
     "echo 'gh pr create' | sh",
+    "echo 'gh pr create' | head -1 | sh",
   ])("is any other write to GitHub: %s", (command) => {
     expect(asks(off, command)).toBe(true);
     expect(asks(discuss, command)).toBe(true);
@@ -137,6 +138,8 @@ describe("what waits for the user", () => {
     "git submodule foreach 'git push'",
     "git rebase -x 'git push' main",
     "echo git push | bash",
+    "echo git push | grep git | bash",
+    "git fetch --upload-pack='git push origin HEAD;' .",
   ])("is a push only in Discuss: %s", (command) => {
     expect(asks(discuss, command)).toBe(true);
     expect(asks(off, command)).toBe(false);

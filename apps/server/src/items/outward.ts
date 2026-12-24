@@ -14,8 +14,9 @@ function reaches(command: string, names: (text: string) => boolean, harmless: (a
   if (!commands) return true;
   return commands.some(({ argv }, i) => {
     if (!names(argv.join(" ")) || harmless(argv)) return false;
-    const next = commands[i + 1];
-    return !takesText(argv) || (next?.op === "|" && !FILTERS.has(next.argv[0]!));
+    if (!takesText(argv)) return true;
+    for (let j = i + 1; commands[j]?.op === "|"; j++) if (!FILTERS.has(commands[j]!.argv[0]!)) return true;
+    return false;
   });
 }
 
@@ -66,17 +67,7 @@ const PUSH = named("push");
 export const writesToGitHub = (command: string) => reaches(command, (text) => GH.test(text), readsGitHub);
 
 /** Subcommands that never run what they are given. */
-const PLAIN_GIT = new Set([
-  "add",
-  "branch",
-  "checkout",
-  "diff",
-  "fetch",
-  "show",
-  "stash",
-  "status",
-  "switch",
-]);
+const PLAIN_GIT = new Set(["add", "branch", "checkout", "diff", "show", "stash", "status", "switch"]);
 
 export const pushes = (command: string) =>
   reaches(
