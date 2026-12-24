@@ -65,7 +65,7 @@ import {
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { annotateFiles, buildDiffIndex, permalink, resolveAnchor, type Side } from "./diff-index";
 import { formatDiscussion } from "./discussion";
-import { type ReviewRoots, reviewPolicy } from "./policy";
+import { READ_ONLY_SHELL_ENV, type ReviewRoots, reviewPolicy } from "./policy";
 import { findReviewSkill, REVIEW_SKILL, type ReviewSkill, superpowersKickoff } from "./superpowers";
 
 const ACTIVE: ReviewRound["status"][] = ["preparing", "reviewing", "posting"];
@@ -140,7 +140,7 @@ registerRole("review", {
       // ReportFindings is Claude Code's own; findings have to go through the factory's tool.
       disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit", "ReportFindings"],
       // A subagent in the background would end the turn before its review is in.
-      env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+      env: { ...READ_ONLY_SHELL_ENV, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
       additionalDirectories: [contextDir(prIdOf(session))],
       sandbox: reviewSandbox(session, skill),
       settings: {

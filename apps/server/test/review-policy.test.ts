@@ -185,6 +185,8 @@ describe("following links and nested repositories the way the shell and git do",
   symlinkSync(join(checkout, "src", "deep", "er"), join(checkout, "inner"));
   mkdirSync(join(checkout, "fixture", "nested"), { recursive: true });
   writeFileSync(join(checkout, "fixture", "HEAD"), "ref: refs/heads/main");
+  mkdirSync(join(checkout, "dangling"));
+  symlinkSync("refs/heads/none", join(checkout, "dangling", "HEAD"));
   const ok = (command: string) => isReadOnlyCommand(command, { cwd: checkout, extra: [] });
 
   it("does not take a link followed by .. for the folder it is in", () => {
@@ -208,10 +210,38 @@ describe("following links and nested repositories the way the shell and git do",
     expect(ok("cd link && git log")).toBe(false);
   });
 
+  it("does not assume a cd worked, or that it lasts", () => {
+    // From src this reads the checkout; if the shell is still in the checkout, it reads next to it.
+    for (const command of [
+      "cd src; cat ../secret.txt",
+      "cd src && ls; cat ../secret.txt",
+      "cd src && ls || cat ../secret.txt",
+      "ls || cd src && cat ../secret.txt",
+      "cd src | cat ../secret.txt",
+      "ls | cd src; cat ../secret.txt",
+      "cd missing; cat ../secret.txt",
+      "cd - && cat secret.txt",
+      "cd -P src && ls",
+    ])
+      expect([command, ok(command)]).toEqual([command, false]);
+  });
+
+  it("allows commands that are fine wherever the shell is", () => {
+    for (const command of [
+      "cd src && cat ../secret.txt",
+      "cd src && ls && cat ../secret.txt",
+      "cd src && ls; echo; cat deep/x",
+      "cd src; ls; git log | head -5",
+      "ls; cd src && cat ../secret.txt",
+    ])
+      expect([command, ok(command)]).toEqual([command, true]);
+  });
+
   it("only lets git use the checkout's own repository", () => {
     for (const command of [
       "git -C fixture status",
       "git -C fixture/nested log",
+      "git -C dangling log",
       "cd fixture && git status",
       "cd fixture/nested && git diff",
     ])

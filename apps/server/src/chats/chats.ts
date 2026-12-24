@@ -6,6 +6,7 @@ import { db } from "../db";
 import { createItem } from "../items/lifecycle";
 import { parseLinearKey } from "../linear-key";
 import { notify, threadPath } from "../notify";
+import { READ_ONLY_SHELL_ENV } from "../reviews/policy";
 import { addReview, startReview } from "../reviews/rounds";
 import {
   BadRequest,
@@ -74,6 +75,7 @@ registerRole("chat", {
     return {
       systemPrompt: { type: "preset", preset: "claude_code", append: ws ? chatContract(ws, userName()) : "" },
       mcpServers: { factory: chatTools(session) },
+      env: READ_ONLY_SHELL_ENV,
     };
   },
   policy: (session, toolName, input) =>

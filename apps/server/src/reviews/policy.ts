@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 
@@ -60,11 +60,14 @@ export function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boo
 
 /** The folder `cd` leads to, or null when it is off limits or behind a link, which `cd ..` leaves by name. */
 function enterDir(dir: string, roots: ReviewRoots, cwd: string): string | null {
-  if (!allowedPath(dir, roots, cwd)) return null;
+  if (/^[-+]/.test(dir) || !allowedPath(dir, roots, cwd)) return null;
   const named = resolve(cwd, dir);
   const target = inside(roots.cwd, named) ? join(realish(roots.cwd), relative(roots.cwd, named)) : named;
   return realish(target) === target ? target : null;
 }
+
+/** Whether there is an entry at this path, including a link that leads nowhere. */
+const hasEntry = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
 /** Whether git run in this folder uses the checkout's repository, not one nested in it or around another root. */
 function usesCheckoutRepo(cwd: string, roots: ReviewRoots): boolean {
@@ -72,7 +75,7 @@ function usesCheckoutRepo(cwd: string, roots: ReviewRoots): boolean {
   if (!inside(root, cwd)) return false;
   // Git also accepts a plain folder holding a repository's files, whose config can run programs.
   for (let dir = cwd; dir !== root; dir = dirname(dir))
-    if (existsSync(join(dir, "HEAD")) || existsSync(join(dir, ".git"))) return false;
+    if (hasEntry(join(dir, "HEAD")) || hasEntry(join(dir, ".git"))) return false;
   return true;
 }
 
@@ -149,15 +152,21 @@ export function tokenize(command: string): Token[] | null {
   return out;
 }
 
-function simpleCommands(tokens: Token[]): string[][] | null {
-  const cmds: string[][] = [[]];
+interface Command {
+  argv: string[];
+  /** The operator before it, or null for the first one. */
+  op: string | null;
+}
+
+function simpleCommands(tokens: Token[]): Command[] | null {
+  const cmds: Command[] = [{ argv: [], op: null }];
   for (const t of tokens) {
-    if ("op" in t) {
-      if (cmds[cmds.length - 1]!.length === 0) return null;
-      cmds.push([]);
-    } else cmds[cmds.length - 1]!.push(t.word);
+    const last = cmds[cmds.length - 1]!;
+    if ("word" in t) last.argv.push(t.word);
+    else if (last.argv.length === 0) return null;
+    else cmds.push({ argv: [], op: t.op });
   }
-  if (cmds[cmds.length - 1]!.length === 0) cmds.pop();
+  if (cmds[cmds.length - 1]!.argv.length === 0) cmds.pop();
   return cmds.length ? cmds : null;
 }
 
@@ -448,19 +457,28 @@ function findOk(args: string[], roots: ReviewRoots, cwd: string): boolean {
   return true;
 }
 
+/** For sessions using this policy: each command starts in the session's folder, not where the last one ended. */
+export const READ_ONLY_SHELL_ENV = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1" };
+
 export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean {
   const tokens = tokenize(command);
   const cmds = tokens && simpleCommands(tokens);
   if (!cmds) return false;
-  let cwd = realish(roots.cwd);
-  for (const argv of cmds) {
-    if (argv[0] === "cd") {
-      const dir = argv.length === 2 ? enterDir(argv[1]!, roots, cwd) : null;
-      if (!dir) return false;
-      cwd = dir;
+  // A cd can fail or be skipped, so a command has to be fine in every folder the shell may be in.
+  let possible = [realish(roots.cwd)];
+  let current = possible;
+  for (const [i, { argv, op }] of cmds.entries()) {
+    if (op === ";" || op === "||") current = possible;
+    if (argv[0] !== "cd") {
+      if (!current.every((dir) => commandOk(argv, roots, dir))) return false;
       continue;
     }
-    if (!commandOk(argv, roots, cwd)) return false;
+    if (argv.length !== 2 || op === "|" || cmds[i + 1]?.op === "|") return false;
+    const entered = current.map((dir) => enterDir(argv[1]!, roots, dir)).filter((dir) => dir !== null);
+    if (entered.length < current.length) return false;
+    possible = [...new Set([...possible, ...entered])];
+    // What follows with && only runs once the cd worked, unless the cd itself may have been skipped.
+    current = op === "||" ? possible : entered;
   }
   return true;
 }

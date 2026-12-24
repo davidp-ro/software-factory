@@ -149,6 +149,12 @@ describe("every review session", () => {
     expect(sessionOptions().env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe("1");
   });
 
+  it("starts every command in the checkout, where the policy expects it", async () => {
+    startReview(PR);
+    await kickoff();
+    expect(sessionOptions().env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR).toBe("1");
+  });
+
   it("has one tool for reporting findings: the factory's", async () => {
     startReview(PR);
     await kickoff();
