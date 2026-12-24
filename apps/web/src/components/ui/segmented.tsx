@@ -19,7 +19,7 @@ export function Segmented<T extends string>({
   return (
     <fieldset
       aria-label={label}
-      className="flex w-fit rounded-md border border-line bg-sunken p-0.5"
+      className="flex w-fit rounded-md border border-line bg-sunken p-0.5 lb:border-transparent lb:bg-transparent lb:p-0"
       {...rest}
     >
       {options.map((o) => (
@@ -31,7 +31,9 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             "h-6 rounded px-2.5 text-xs",
-            o.value === value ? "bg-raised font-medium text-fg shadow-sm" : "text-muted hover:text-fg",
+            o.value === value
+              ? "bg-raised font-medium text-fg shadow-sm lb:shadow-none"
+              : "text-muted hover:text-fg",
             o.className,
           )}
         >

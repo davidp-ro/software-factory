@@ -76,6 +76,61 @@
   --text-base--line-height: calc(var(--ui-fs) + 8px);
 }
 
+/* Temporary: the two looks being compared (lib/look.ts). */
+@custom-variant la (&:where([data-look="line"] *));
+@custom-variant lb (&:where([data-look="quiet"] *));
+
+:root[data-look="line"] {
+  --ground: light-dark(#e6eae5, #161b19);
+  --panel: light-dark(#f7f9f6, #1d2321);
+  --raised: light-dark(#e9ede8, #272f2b);
+  --sunken: light-dark(#eef1ed, #171c1a);
+  --line: light-dark(#cfd6cf, #333b37);
+  --line-strong: light-dark(#b2bcb3, #48524d);
+  --fg: light-dark(#18201c, #e3e8e4);
+  --muted: light-dark(#54605a, #98a39c);
+  --faint: light-dark(#66726b, #7f8b84);
+  --andon: light-dark(#e3ad00, #f2c230);
+  --run: light-dark(#0f6c7d, #5cc3d6);
+  --ok: light-dark(#23703f, #6cc08a);
+  --warn: light-dark(#9c4a0b, #e8964a);
+  --err: light-dark(#b52f27, #f07a6e);
+  --impl: light-dark(#1f59ad, #8db4f5);
+  --focus: light-dark(#1f59ad, #8db4f5);
+}
+:root[data-look="quiet"] {
+  --ground: light-dark(#ffffff, #17191d);
+  --panel: light-dark(#ffffff, #17191d);
+  --raised: light-dark(#f3f4f6, #20242a);
+  --sunken: light-dark(#f7f8f9, #1c1f24);
+  --line: light-dark(#e6e9ed, #262a31);
+  --line-strong: light-dark(#cfd4db, #3a414b);
+  --muted: light-dark(#5c6570, #979faa);
+  --faint: light-dark(#6e7681, #7a828d);
+  --run: light-dark(#1a7a89, #4fb8c9);
+  --ok: light-dark(#2a7a47, #5bb37a);
+  --warn: light-dark(#a8540f, #e0883a);
+  --err: light-dark(#c0332b, #ee6a62);
+  --impl: light-dark(#2a66c2, #6fa3f2);
+  --refine: light-dark(#1e7560, #58b7a0);
+}
+
+/* A running station is a moving belt. */
+@keyframes belt {
+  to {
+    background-position: 16px 0;
+  }
+}
+.belt {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--panel) 45%, transparent) 6px 11.3px
+  );
+  background-size: 16px 100%;
+  animation: belt 1.4s linear infinite;
+}
+
 @layer base {
   html,
   body,
@@ -143,6 +198,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .belt,
   .lamp-pulse,
   .streaming-caret .md > :last-child::after {
     animation: none;

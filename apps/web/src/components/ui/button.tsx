@@ -6,9 +6,10 @@ type Size = "xs" | "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-fg text-ground hover:opacity-90 border border-transparent",
-  secondary: "bg-raised text-fg border border-line hover:border-line-strong",
+  secondary:
+    "bg-raised text-fg border border-line hover:border-line-strong la:border-line-strong la:bg-transparent la:hover:bg-raised lb:border-transparent lb:hover:bg-line",
   ghost: "text-muted hover:text-fg hover:bg-raised border border-transparent",
-  danger: "text-err border border-line hover:border-err hover:bg-err-tint",
+  danger: "text-err border border-line hover:border-err hover:bg-err-tint lb:border-transparent",
   andon: "bg-andon text-andon-fg hover:opacity-90 border border-transparent font-semibold",
 };
 

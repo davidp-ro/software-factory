@@ -4,6 +4,7 @@ import { ChevronRight, History, ListChecks, Play, RotateCcw, Square, Trash2 } fr
 import { useState } from "react";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
+import { LineTrack, reviewLine } from "../components/line";
 import { InlineCode, Markdown } from "../components/markdown";
 import { copy, DismissReviewDialog, fileEntries, ReviewMenu } from "../components/menus";
 import { SuperpowersSwitch, useSuperpowers } from "../components/review-method";
@@ -13,6 +14,7 @@ import { ContextMenu, type MenuEntry } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
 import { api } from "../lib/api";
 import { cx, formatDateTime, lineRange, shortSha } from "../lib/format";
+import { LOOK } from "../lib/look";
 import { toastError, useAction, useReview, useReviewDetail, useWorkspaces } from "../lib/queries";
 import { REVIEW_STATUS, SEVERITY_TONE, VERDICT_LABEL, VERDICT_TONE } from "../lib/status";
 
@@ -65,12 +67,14 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
 
   return (
     <ReviewMenu pr={pr}>
-      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
-        <div className="flex items-center gap-3">
+      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5 la:border-b-0 la:px-0 la:pb-0 lb:border-transparent">
+        <div className="flex items-center gap-3 la:px-5">
           <ExtLink href={pr.url} className="font-mono text-xs text-muted" title="Open on GitHub">
             #{pr.number}
           </ExtLink>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{pr.title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold la:text-lg lb:text-lg">
+            {pr.title}
+          </h1>
           {pr.agentRunning ? (
             <StatusText tone="run" label="Agent working" />
           ) : (
@@ -85,7 +89,7 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
             <Trash2 size={13} />
           </Button>
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted la:mb-3 la:px-5">
           {ws && (
             <span>
               {ws.ghOwner}/{ws.ghRepo}
@@ -101,6 +105,7 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
           {pr.isDraft && <Chip>draft</Chip>}
           {pr.state !== "OPEN" && <Chip>{pr.state.toLowerCase()}</Chip>}
         </div>
+        {LOOK === "line" && <LineTrack line={reviewLine(pr)} label="Review progress" />}
         <DismissReviewDialog pr={pr} open={dismissing} onOpenChange={setDismissing} />
       </header>
     </ReviewMenu>
@@ -138,7 +143,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
   return (
     <div
       className={cx(
-        "mx-5 mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-md border px-3 py-2",
+        "mx-5 mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-md border px-3 py-2 la:mx-0 la:mt-0 la:rounded-none la:border-x-0 la:border-t-0 la:px-5 lb:border-transparent lb:bg-raised",
         posted
           ? "border-line bg-raised/50"
           : round.status === "failed"
@@ -252,7 +257,7 @@ function FindingRow({ prId, finding: f }: { prId: string; finding: Finding }) {
           className="flex w-full items-start gap-2 text-left"
         >
           <span className="w-5 shrink-0 pt-px text-right font-mono text-xs text-faint">{f.ordinal}</span>
-          <Chip tone={SEVERITY_TONE[f.severity]} className="mt-px w-16 justify-center">
+          <Chip tone={SEVERITY_TONE[f.severity]} className="mt-px w-16 justify-center la:justify-start">
             {f.severity}
           </Chip>
           <span className="min-w-0 flex-1">

@@ -22,7 +22,14 @@ export function StatusText({ tone, label, className }: { tone: Tone; label: stri
   return (
     <span className={cx("inline-flex items-center gap-1.5", className)}>
       <Lamp tone={tone} />
-      <span className={cx("text-xs", tone === "idle" || tone === "off" ? "text-muted" : TONE_TEXT[tone])}>
+      <span
+        className={cx(
+          "text-xs",
+          tone === "idle" || tone === "off" ? "text-muted" : TONE_TEXT[tone],
+          "la:text-fg",
+          tone === "andon" && "lb:text-fg",
+        )}
+      >
         {label}
       </span>
     </span>
@@ -46,6 +53,7 @@ export function Chip({
       className={cx(
         "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border px-1.5 text-2xs font-medium",
         tone ? cx(TONE_TEXT[tone], "border-current/30") : "border-line text-muted",
+        "la:border-0 la:px-0 lb:border-transparent lb:bg-current/8",
         className,
       )}
     >
@@ -73,7 +81,7 @@ export function ModeChip({ mode, compact }: { mode: Mode; compact?: boolean }) {
     <span
       title={MODE_LABEL[mode]}
       className={cx(
-        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border border-current/30 px-1.5 text-2xs font-medium",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border border-current/30 px-1.5 text-2xs font-medium lb:border-transparent lb:bg-current/8",
         MODE_COLOR[mode],
       )}
     >
@@ -88,7 +96,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
     <span
       title={`${count} waiting on you`}
       className={cx(
-        "inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-2xs font-semibold text-andon-fg tabular-nums",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-2xs font-semibold text-andon-fg tabular-nums la:rounded-[3px]",
         className,
       )}
     >

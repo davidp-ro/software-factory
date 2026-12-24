@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./lib/look";
 import { registerSW } from "virtual:pwa-register";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";

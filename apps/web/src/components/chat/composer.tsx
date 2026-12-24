@@ -49,10 +49,10 @@ export function Composer({
   };
 
   return (
-    <div className="border-t border-line bg-panel px-4 pt-3 pb-3">
+    <div className="group/composer border-t border-line bg-panel px-4 pt-3 pb-3 la:border-t-0 la:pt-1 lb:border-t-0 lb:pt-1">
       <div
         className={cx(
-          "mx-auto flex max-w-[820px] items-end gap-2 rounded-lg border border-line bg-sunken px-3 py-2 focus-within:border-focus",
+          "mx-auto flex max-w-[820px] items-end gap-2 rounded-lg border border-line bg-sunken px-3 py-2 focus-within:border-focus la:rounded-[3px] la:border-line-strong lb:border-transparent lb:bg-raised",
           disabled && "opacity-60",
         )}
       >
@@ -79,10 +79,10 @@ export function Composer({
         </button>
       </div>
       <div className="mx-auto mt-1.5 flex max-w-[820px] items-center gap-3 text-2xs text-faint">
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-1 transition-opacity lb:opacity-0 lb:group-focus-within/composer:opacity-100">
           <Kbd>Enter</Kbd> send
         </span>
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-1 transition-opacity lb:opacity-0 lb:group-focus-within/composer:opacity-100">
           <Kbd>Shift</Kbd>
           <Kbd>Enter</Kbd> new line
         </span>

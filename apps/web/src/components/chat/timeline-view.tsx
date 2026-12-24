@@ -17,6 +17,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { cx, formatCost, formatDuration } from "../../lib/format";
 import type { Delta } from "../../lib/live";
+import { LOOK } from "../../lib/look";
 import { MODE_LABEL } from "../../lib/status";
 import { InteractionCard } from "../interactions/interaction-card";
 import { Markdown } from "../markdown";
@@ -72,6 +73,8 @@ function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
   return groups.map((g) =>
     g.length === 1 ? (
       <NodeView key={g[0]!.key} node={g[0]!} ctx={ctx} />
+    ) : LOOK === "quiet" ? (
+      <ToolGroup key={g[0]!.key} nodes={g} ctx={ctx} />
     ) : (
       <div key={g[0]!.key} className="flex flex-col">
         {g.map((n) => (
@@ -79,6 +82,60 @@ function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
         ))}
       </div>
     ),
+  );
+}
+
+const STEP_KIND: Record<string, string> = {
+  Bash: "ran",
+  Read: "read",
+  Write: "edited",
+  Edit: "edited",
+  MultiEdit: "edited",
+  NotebookEdit: "edited",
+  Grep: "searched",
+  Glob: "searched",
+};
+const STEP_TEXT: Record<string, (n: number) => string> = {
+  read: (n) => `read ${n === 1 ? "a file" : `${n} files`}`,
+  searched: (n) => (n === 1 ? "searched once" : `searched ${n} times`),
+  edited: (n) => `made ${n === 1 ? "an edit" : `${n} edits`}`,
+  ran: (n) => `ran ${n === 1 ? "a command" : `${n} commands`}`,
+  other: (n) => `used ${n === 1 ? "a tool" : `${n} tools`}`,
+};
+
+/** A run of tool calls as one sentence, with the calls behind it. */
+function ToolGroup({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
+  const [open, setOpen] = useState(false);
+  const tools = nodes.filter((n) => n.type === "tool");
+  const counts = new Map<string, number>();
+  for (const n of tools) {
+    const kind = STEP_KIND[n.call?.payload.name ?? ""] ?? "other";
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const text = [...counts].map(([kind, n]) => STEP_TEXT[kind]!(n)).join(", ");
+  const failed = tools.filter((n) => n.result?.payload.isError).length;
+  const pending = ctx.running && tools.some((n) => !n.result);
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 text-muted hover:text-fg"
+      >
+        <span>{text.charAt(0).toUpperCase() + text.slice(1)}</span>
+        {failed > 0 && <span className="text-err">{failed} failed</span>}
+        {pending && <Spinner className="text-run" />}
+        <ChevronRight size={12} className={cx("text-faint transition-transform", open && "rotate-90")} />
+      </button>
+      {open && (
+        <div className="mt-1 flex flex-col">
+          {nodes.map((n) => (
+            <NodeView key={n.key} node={n} ctx={ctx} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,7 +172,7 @@ function EventRow({ event }: { event: ChatEvent }) {
       return event.payload.source === "user" ? (
         <div className="flex justify-end">
           <ContextMenu items={[copy("Copy message", event.payload.text, "message")]}>
-            <div className="max-w-[82%] rounded-lg rounded-br-sm border border-line bg-raised px-3 py-2 text-sm">
+            <div className="max-w-[82%] rounded-lg rounded-br-sm border border-line bg-raised px-3 py-2 text-sm la:rounded-[3px] la:border-transparent lb:border-transparent">
               <Markdown text={event.payload.text} />
             </div>
           </ContextMenu>
@@ -165,17 +222,17 @@ function EventRow({ event }: { event: ChatEvent }) {
 function SystemRow({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cx("flex items-center gap-2 text-2xs text-muted", className)}>
-      <span className="h-px w-3 bg-line-strong" />
+      <span className="h-px w-3 bg-line-strong la:hidden lb:hidden" />
       <span className="flex flex-wrap items-center gap-x-2">{children}</span>
     </div>
   );
 }
 
 function FactoryMessage({ text }: { text: string }) {
-  const long = text.length > 480;
+  const long = text.length > (LOOK === "now" ? 480 : 120);
   const [open, setOpen] = useState(!long);
   return (
-    <div className="rounded-md border border-dashed border-line-strong px-3 py-2 text-xs text-muted">
+    <div className="rounded-md border border-dashed border-line-strong px-3 py-2 text-xs text-muted la:rounded-[3px] la:border-0 la:bg-sunken lb:border-0 lb:p-0">
       <div className="mb-1 flex items-center gap-2 text-2xs text-faint">
         <span>Sent by the factory</span>
         {long && (
@@ -184,7 +241,7 @@ function FactoryMessage({ text }: { text: string }) {
           </button>
         )}
       </div>
-      <div className={cx(!open && "line-clamp-4")}>
+      <div className={cx(!open && "line-clamp-4 la:line-clamp-2 lb:line-clamp-2")}>
         <Markdown text={text} />
       </div>
     </div>
@@ -215,14 +272,14 @@ function ResultRow({ payload: p }: { payload: Extract<ChatEvent, { kind: "result
   return (
     <div className="flex flex-col gap-1 py-1">
       <div className={cx("flex items-center gap-3 text-2xs", p.isError ? "text-err" : "text-faint")}>
-        <span className={cx("h-px flex-1", p.isError ? "bg-err/40" : "bg-line")} />
+        <span className={cx("h-px flex-1 la:hidden lb:hidden", p.isError ? "bg-err/40" : "bg-line")} />
         <span>{p.isError ? `Turn failed: ${p.terminalReason ?? p.subtype}` : "Turn finished"}</span>
         {stats.map((s) => (
           <span key={s} className="font-mono">
             {s}
           </span>
         ))}
-        <span className={cx("h-px flex-1", p.isError ? "bg-err/40" : "bg-line")} />
+        <span className={cx("h-px flex-1 la:hidden lb:hidden", p.isError ? "bg-err/40" : "bg-line")} />
       </div>
       {p.errors.length > 0 && (
         <ul className="mx-auto max-w-[90%] rounded border border-err/30 bg-err-tint px-3 py-1.5 font-mono text-2xs text-err">
@@ -339,13 +396,16 @@ function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>;
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           className={cx(
-            "group flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised",
+            "group flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised la:-ml-[22px] la:w-[calc(100%+22px)] la:py-0.5",
             subagent && "px-2.5 py-1.5",
           )}
         >
           <ChevronRight
             size={12}
-            className={cx("shrink-0 text-faint transition-transform", open && "rotate-90")}
+            className={cx(
+              "shrink-0 text-faint transition-transform la:opacity-0 la:group-hover:opacity-100 la:group-focus-visible:opacity-100",
+              open && "rotate-90 la:opacity-100",
+            )}
           />
           <Icon size={13} className={cx("shrink-0", result?.isError ? "text-err" : "text-muted")} />
           <span className="shrink-0 font-medium text-fg">{label.name}</span>
