@@ -5,6 +5,7 @@ import { Popover } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
+import { itemLine, LineTrack } from "../components/line";
 import { Markdown } from "../components/markdown";
 import { ArchiveItemDialog, ItemMenu } from "../components/menus";
 import { ModelEffort } from "../components/model-effort";
@@ -13,6 +14,7 @@ import { Chip, EmptyState, ExtLink, Lamp, StatusText } from "../components/ui/bi
 import { Button } from "../components/ui/button";
 import { copyText } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
+import { Switch } from "../components/ui/field";
 import { api } from "../lib/api";
 import { cx, formatCost, timeAgo, timeUntil } from "../lib/format";
 import { toastError, useAction, useHealth, useItem, useSettings } from "../lib/queries";
@@ -73,16 +75,17 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
 
   return (
     <ItemMenu item={item}>
-      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
-        <div className="flex items-center gap-3">
-          {item.linearUrl ? (
-            <ExtLink href={item.linearUrl} className="font-mono text-xs text-muted" title="Open in Linear">
-              {item.linearKey}
-            </ExtLink>
-          ) : (
-            <span className="font-mono text-xs text-muted">{item.linearKey}</span>
-          )}
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{itemTitle(item)}</h1>
+      <header className="shrink-0 pt-3">
+        <div className="flex items-center gap-3 px-5">
+          {item.linearKey &&
+            (item.linearUrl ? (
+              <ExtLink href={item.linearUrl} className="font-mono text-xs text-muted" title="Open in Linear">
+                {item.linearKey}
+              </ExtLink>
+            ) : (
+              <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+            ))}
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{itemTitle(item)}</h1>
           <StatusText tone={status.tone} label={status.label} />
           {running && (
             <Button
@@ -99,10 +102,10 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
             <Archive size={13} />
           </Button>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ModeSwitcher item={item} running={running} />
+        <div className="mt-1.5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-5">
+          <AutoAdvance item={item} />
           <ItemModelEffort item={item} />
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-4 text-2xs text-muted">
+          <div className="flex min-w-0 grow items-center justify-end gap-3 text-2xs text-muted">
             {item.pr && <PrBadge pr={item.pr} />}
             <PrReviewers item={item} />
             {item.worktreePath && <WorktreePath path={item.worktreePath} branch={item.branch} />}
@@ -111,6 +114,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
             </span>
           </div>
         </div>
+        <ModeSwitcher item={item} running={running} />
         <ArchiveItemDialog item={item} open={archiving} onOpenChange={setArchiving} />
       </header>
     </ItemMenu>
@@ -135,51 +139,63 @@ function ModeSwitcher({ item, running }: { item: Item; running: boolean }) {
   };
 
   return (
-    <div className="flex items-center gap-2">
-      <Popover.Root open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
-        <Popover.Anchor asChild>
-          <fieldset aria-label="Mode" className="flex rounded-md border border-line bg-sunken p-0.5">
-            {MODES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={item.mode === m}
-                disabled={action.pending}
-                onClick={() => pick(m)}
-                className={cx(
-                  "h-6 rounded px-2.5 text-xs",
-                  item.mode === m ? "bg-raised font-medium text-fg shadow-sm" : "text-muted hover:text-fg",
-                  item.queuedMode === m && "text-andon",
-                )}
-              >
-                {MODE_LABEL[m]}
-              </button>
-            ))}
-          </fieldset>
-        </Popover.Anchor>
-        <Popover.Portal>
-          <Popover.Content
-            sideOffset={6}
-            align="start"
-            className="z-50 w-72 rounded-md border border-line-strong bg-panel p-3 shadow-xl shadow-black/30"
-          >
-            <p className="text-xs">
-              Switch to <strong>{asking && MODE_LABEL[asking]}</strong> while the agent is working?
-            </p>
-            <div className="mt-3 flex gap-2">
-              <Button variant="primary" onClick={() => confirm("after_turn")}>
-                After this turn
-              </Button>
-              <Button onClick={() => confirm("now")}>Now</Button>
-            </div>
-            <p className="mt-2 text-2xs text-faint">Now interrupts the current turn.</p>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-      {item.queuedMode && (
-        <span className="text-2xs text-andon">Switches to {MODE_LABEL[item.queuedMode]} after this turn</span>
-      )}
-    </div>
+    <Popover.Root open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
+      <Popover.Anchor asChild>
+        <div>
+          <LineTrack
+            line={itemLine(item)}
+            label="Stage"
+            disabled={action.pending}
+            queued={item.queuedMode ? MODES.indexOf(item.queuedMode) : undefined}
+            onPick={(i) => {
+              const mode = MODES[i];
+              return mode && (() => pick(mode));
+            }}
+          />
+        </div>
+      </Popover.Anchor>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={6}
+          align="start"
+          className="z-50 w-72 rounded-md border border-line-strong bg-panel p-3 shadow-xl shadow-black/30"
+        >
+          <p className="text-xs">
+            Switch to <strong>{asking && MODE_LABEL[asking]}</strong> while the agent is working?
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button variant="primary" onClick={() => confirm("after_turn")}>
+              After this turn
+            </Button>
+            <Button onClick={() => confirm("now")}>Now</Button>
+          </div>
+          <p className="mt-2 text-2xs text-faint">Now interrupts the current turn.</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function AutoAdvance({ item }: { item: Item }) {
+  const update = useAction((autoAdvance: boolean) => api.updateItem(item.id, { autoAdvance }));
+  if (item.status === "done_merged" || item.status === "closed_unmerged") return null;
+  return (
+    <span
+      className="flex shrink-0 items-center gap-2 text-xs text-muted"
+      title={
+        item.autoAdvance
+          ? "Moves on to the next stage by itself once you approve the plan"
+          : "Waits for you at the end of every stage, and before opening a PR"
+      }
+    >
+      <Switch
+        label="Auto-advance"
+        checked={item.autoAdvance}
+        disabled={update.pending}
+        onChange={(v) => void update.run(v)}
+      />
+      Auto-advance
+    </span>
   );
 }
 
@@ -223,9 +239,7 @@ function WorktreePath({ path, branch }: { path: string; branch: string | null })
       title={branch ? `${path}\nBranch ${branch}` : path}
       className="group flex min-w-0 items-center gap-1 overflow-hidden font-mono hover:text-fg"
     >
-      <span className="min-w-0 truncate [direction:rtl]">
-        <bdi>{path}</bdi>
-      </span>
+      <span className="max-w-48 truncate">{path.split("/").at(-1)}</span>
       <Copy size={11} className="shrink-0 opacity-50 group-hover:opacity-100" />
     </button>
   );
@@ -235,7 +249,7 @@ interface BannerSpec {
   tone: Tone;
   title: string;
   body?: string | null;
-  action?: "retry" | "resume" | "archive";
+  action?: "retry" | "resume" | "archive" | "implement" | "refinement";
 }
 
 function bannerFor(item: Item, rateResetsAt: string | null): BannerSpec | null {
@@ -279,8 +293,28 @@ function bannerFor(item: Item, rateResetsAt: string | null): BannerSpec | null {
     case "closed_unmerged":
       return { tone: "off", title: "PR closed without merging", body: reason, action: "archive" };
     default:
-      return null;
+      return nextStep(item);
   }
+}
+
+/** What an item that waits between stages can do next. */
+function nextStep(item: Item): BannerSpec | null {
+  if (item.status !== "idle") return null;
+  if (item.mode !== "refinement" && item.pr?.state === "OPEN")
+    return {
+      tone: "idle",
+      title: "The PR is open",
+      body: "Feedback on it is collected, and handled once you start refinement.",
+      action: "refinement",
+    };
+  if (item.mode === "planning" && item.planApprovedAt)
+    return {
+      tone: "idle",
+      title: "Plan approved",
+      body: "Implement it when you are ready.",
+      action: "implement",
+    };
+  return null;
 }
 
 const BANNER_STYLE: Record<Tone, string> = {
@@ -296,21 +330,22 @@ const BANNER_STYLE: Record<Tone, string> = {
 function StatusBanner({ item }: { item: Item }) {
   const health = useHealth();
   const retry = useAction(() => api.retryItem(item.id));
+  const advance = useAction((mode: Mode) => api.switchMode(item.id, { mode, when: "now" }));
   const [archiving, setArchiving] = useState(false);
   const spec = bannerFor(item, health.rateLimit.resetsAt);
   if (!spec) return null;
   return (
-    <div
-      className={cx(
-        "mx-5 mt-3 flex shrink-0 items-start gap-3 rounded-md border px-3 py-2",
-        BANNER_STYLE[spec.tone],
-      )}
-    >
+    <div className={cx("flex shrink-0 items-start gap-3 border-b px-5 py-2", BANNER_STYLE[spec.tone])}>
       <Lamp tone={spec.tone} className="mt-1.5" />
       <div className="min-w-0 flex-1">
         <div className="text-xs font-semibold">{spec.title}</div>
         {spec.body && (
-          <div className="mt-0.5 font-mono text-2xs break-words whitespace-pre-wrap text-muted">
+          <div
+            className={cx(
+              "mt-0.5 text-2xs break-words whitespace-pre-wrap text-muted",
+              spec.tone === "err" && "font-mono",
+            )}
+          >
             {spec.body}
           </div>
         )}
@@ -318,6 +353,16 @@ function StatusBanner({ item }: { item: Item }) {
       {(spec.action === "retry" || spec.action === "resume") && (
         <Button size="sm" variant="primary" onClick={() => void retry.run()} disabled={retry.pending}>
           {spec.action === "resume" ? "Resume" : "Retry"}
+        </Button>
+      )}
+      {(spec.action === "implement" || spec.action === "refinement") && (
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => void advance.run(spec.action as Mode)}
+          disabled={advance.pending}
+        >
+          {spec.action === "implement" ? "Implement" : "Start refinement"}
         </Button>
       )}
       {spec.action === "archive" && (

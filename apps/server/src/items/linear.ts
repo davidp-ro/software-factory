@@ -1,5 +1,6 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { LINEAR_STATUS_TOOLS } from "../agents/linear-tools";
+import { pluginSettings } from "../agents/plugins";
 import { childEnv } from "../exec";
 import { registerJob } from "../jobs";
 import { getItemRow, getSettings, getWorkspace, itemThread, notice } from "../store";
@@ -35,7 +36,7 @@ Reply with one line: the final status and whether you changed it.`;
         "WebSearch",
         "AskUserQuestion",
       ],
-      settings: { enabledPlugins: Object.fromEntries(settings.pluginDenylist.map((p) => [p, false])) },
+      settings: pluginSettings(settings.pluginDenylist, undefined),
       maxTurns: 10,
     },
   });

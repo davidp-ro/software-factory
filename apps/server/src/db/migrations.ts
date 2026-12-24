@@ -239,4 +239,52 @@ export const migrations: string[] = [
   /* sql */ `
   ALTER TABLE prs ADD COLUMN reviewers_json TEXT;
   `,
+  /* sql */ `
+  ALTER TABLE review_rounds ADD COLUMN method TEXT NOT NULL DEFAULT 'standard';
+  `,
+  /* sql */ `
+  CREATE TABLE items_next (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    linear_key TEXT,
+    linear_url TEXT,
+    title TEXT,
+    description TEXT,
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    status_reason TEXT,
+    queued_mode TEXT,
+    auto_advance INTEGER NOT NULL DEFAULT 1,
+    base_branch TEXT NOT NULL,
+    branch TEXT,
+    worktree_path TEXT,
+    model TEXT,
+    effort TEXT,
+    agent_by_hand INTEGER NOT NULL DEFAULT 0,
+    prep_json TEXT,
+    plan_md TEXT,
+    plan_approved_at TEXT,
+    pr_id TEXT,
+    session_id TEXT,
+    refinement_session_id TEXT,
+    nudged INTEGER NOT NULL DEFAULT 0,
+    guard_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  );
+  INSERT INTO items_next (
+    id, workspace_id, linear_key, linear_url, title, mode, status, status_reason, queued_mode, base_branch,
+    branch, worktree_path, model, effort, prep_json, plan_md, plan_approved_at, pr_id, session_id,
+    refinement_session_id, nudged, guard_json, created_at, updated_at, archived_at
+  )
+  SELECT
+    id, workspace_id, linear_key, linear_url, title, mode, status, status_reason, queued_mode, base_branch,
+    branch, worktree_path, model, effort, prep_json, plan_md, plan_approved_at, pr_id, session_id,
+    refinement_session_id, nudged, guard_json, created_at, updated_at, archived_at
+  FROM items;
+  DROP TABLE items;
+  ALTER TABLE items_next RENAME TO items;
+  CREATE UNIQUE INDEX items_active_key ON items(workspace_id, linear_key) WHERE archived_at IS NULL;
+  `,
 ];

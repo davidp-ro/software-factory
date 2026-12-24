@@ -26,7 +26,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
-import { DEFAULT_APPEARANCE } from "@sf/shared";
+import { DEFAULT_APPEARANCE, itemLabel } from "@sf/shared";
 import { bus } from "./bus";
 import { db } from "./db";
 import { newId, now, parseJson } from "./util";
@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: "",
   defaults: {
     prep: { model: "haiku", effort: "low" },
+    discuss: { model: "default", effort: "high" },
     planning: { model: "default", effort: "high" },
     implement: { model: "default", effort: "high" },
     refinement: { model: "default", effort: "medium" },
@@ -49,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   poll: { inboxSec: 120, prHotSec: 30, prWarmSec: 60, prColdSec: 300 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 1200 },
   guards: { maxAgentRepliesPerThread: 2, maxBotOnlyBatches: 5, maxSameCheckFailures: 3 },
+  superpowersReviews: true,
   rerequestReviews: true,
   bots: {
     actionable: [
@@ -173,18 +175,22 @@ export function publishWorkspace(id: string) {
 export type ItemRow = {
   id: string;
   workspace_id: string;
-  linear_key: string;
+  linear_key: string | null;
   linear_url: string | null;
   title: string | null;
+  description: string | null;
   mode: Mode;
   status: ItemStatus;
   status_reason: string | null;
   queued_mode: Mode | null;
+  auto_advance: number;
   base_branch: string;
   branch: string | null;
   worktree_path: string | null;
   model: string | null;
   effort: Effort | null;
+  /** The user picked the model or effort, so stage changes leave them alone. */
+  agent_by_hand: number;
   prep_json: string | null;
   plan_md: string | null;
   plan_approved_at: string | null;
@@ -197,6 +203,9 @@ export type ItemRow = {
   updated_at: string;
   archived_at: string | null;
 };
+
+export const rowLabel = (r: Pick<ItemRow, "linear_key" | "title">) =>
+  itemLabel({ linearKey: r.linear_key, title: r.title });
 
 export const itemThread = (id: string): ThreadId => `item:${id}`;
 export const reviewThread = (prId: string): ThreadId => `review:${prId}`;
@@ -264,10 +273,12 @@ export function mapItem(r: ItemRow): Item {
     linearKey: r.linear_key,
     linearUrl: r.linear_url,
     title: r.title,
+    description: r.description,
     mode: r.mode,
     status: r.status,
     statusReason: r.status_reason,
     queuedMode: r.queued_mode,
+    autoAdvance: !!r.auto_advance,
     baseBranch: r.base_branch,
     branch: r.branch,
     worktreePath: r.worktree_path,
@@ -377,6 +388,7 @@ type RoundRow = {
   pr_id: string;
   round_no: number;
   kind: ReviewRound["kind"];
+  method: ReviewRound["method"];
   status: ReviewStatus;
   session_id: string | null;
   base_sha: string | null;
@@ -398,6 +410,7 @@ function mapRound(r: RoundRow): ReviewRound {
     prId: r.pr_id,
     roundNo: r.round_no,
     kind: r.kind,
+    method: r.method,
     status: r.status,
     sessionId: r.session_id,
     baseSha: r.base_sha,
@@ -480,6 +493,11 @@ export function listFindings(prId: string): Finding[] {
   }));
 }
 
+function sessionCwd(id: string): string | null {
+  const row = db.prepare("SELECT cwd FROM sessions WHERE id = ?").get(id) as { cwd: string } | undefined;
+  return row?.cwd ?? null;
+}
+
 export function mapReviewPr(r: PrRow, agentRunning: boolean): ReviewPr {
   const thread = reviewThread(r.id);
   return {
@@ -498,6 +516,7 @@ export function mapReviewPr(r: PrRow, agentRunning: boolean): ReviewPr {
     baseRef: r.base_ref,
     state: r.state,
     reviewDecision: (r.review_decision as ReviewDecision | null) ?? null,
+    worktreePath: r.review_session_id ? sessionCwd(r.review_session_id) : null,
     updatedAtGh: r.updated_at_gh,
     latestRound: latestRound(r.id),
     agentRunning,

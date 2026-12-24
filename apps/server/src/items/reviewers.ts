@@ -94,8 +94,6 @@ function knownPeople(item: ItemRow): string[] {
   return [...reviewers, ...authors];
 }
 
-export const REQUEST_REVIEW_TOOL = "mcp__factory__request_review";
-
 /** Requests from people already on the PR go through; anyone else becomes an approval card for the user. */
 export function requestReviewPolicy(
   item: ItemRow | null,

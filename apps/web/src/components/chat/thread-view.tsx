@@ -1,4 +1,4 @@
-import type { ThreadId } from "@sf/shared";
+import type { ChatEvent, ThreadId } from "@sf/shared";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { useThreadLive } from "../../lib/live";
 import { useThread } from "../../lib/queries";
@@ -8,6 +8,7 @@ import { buildTimeline } from "./timeline";
 import { TimelineView } from "./timeline-view";
 
 const STICK_THRESHOLD = 80;
+const NO_EVENTS: ChatEvent[] = [];
 
 export function ThreadView({
   thread,
@@ -15,16 +16,20 @@ export function ThreadView({
   activity,
   header,
   emptyText,
+  repin,
 }: {
   thread: ThreadId;
   running: boolean;
   activity?: string | null;
   header?: ReactNode;
   emptyText?: string;
+  /** Changes when something other than messages makes the thread taller. */
+  repin?: unknown;
 }) {
   const { data, isPending, isError, refetch, loadOlder, loadingOlder } = useThread(thread);
   const liveState = useThreadLive(thread);
-  const nodes = useMemo(() => buildTimeline(data?.events ?? []), [data?.events]);
+  const events = data?.events ?? NO_EVENTS;
+  const nodes = useMemo(() => buildTimeline(events), [events]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const anchor = useRef<number | null>(null);
@@ -45,7 +50,7 @@ export function ThreadView({
     } else if (stick.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [nodes, liveState.deltas, line]);
+  }, [nodes, liveState.deltas, line, repin]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -85,7 +90,13 @@ export function ThreadView({
         {data && nodes.length === 0 && liveState.deltas.length === 0 && emptyText && (
           <div className="py-6 text-center text-xs text-faint">{emptyText}</div>
         )}
-        <TimelineView thread={thread} nodes={nodes} deltas={liveState.deltas} running={running} />
+        <TimelineView
+          thread={thread}
+          events={events}
+          nodes={nodes}
+          deltas={liveState.deltas}
+          running={running}
+        />
         {running && (
           <div className="flex items-center gap-2 pt-1 text-xs text-muted">
             <Lamp tone="run" />

@@ -2,18 +2,17 @@ import type { ReviewPr } from "@sf/shared";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { LineMark, reviewLine } from "../components/line";
 import { ReviewMenu } from "../components/menus";
-import { ListGroupLabel, ListPane } from "../components/pane";
-import { Chip, EmptyState, Kbd, Lamp, NeedsYou } from "../components/ui/bits";
+import { ListGroupLabel, ListPane, listRow } from "../components/pane";
+import { EmptyState, Kbd, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
-import { cx, timeAgo } from "../lib/format";
+import { timeAgo } from "../lib/format";
 import { useListKeys } from "../lib/keys";
 import { useReviews } from "../lib/queries";
-import { REVIEW_STATUS } from "../lib/status";
+import { reviewState } from "../lib/status";
 import { AddPrDialog } from "./add-pr-dialog";
 import { applyView, CLEARED, ReviewToolbar, useReviewView } from "./review-filters";
-
-const SOURCE_LABEL: Record<ReviewPr["source"], string> = { user: "you", team: "team", manual: "added" };
 
 export function ReviewLayout() {
   const { workspaceId } = useParams({ from: "/w/$workspaceId/review" });
@@ -89,7 +88,7 @@ export function ReviewLayout() {
           </>
         )}
       </ListPane>
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-w-0 flex-1 flex-col bg-panel">
         <Outlet />
       </section>
       <AddPrDialog workspaceId={workspaceId} open={adding} onOpenChange={setAdding} />
@@ -99,64 +98,35 @@ export function ReviewLayout() {
 
 function ReviewRow({ pr, selected }: { pr: ReviewPr; selected: boolean }) {
   const round = pr.latestRound;
-  const status = round ? REVIEW_STATUS[round.status] : null;
+  const from =
+    pr.source === "manual" ? "added by hand" : `asked ${pr.source === "user" ? "you" : "your team"}`;
   return (
     <ReviewMenu pr={pr}>
       <Link
         to="/w/$workspaceId/review/$prId"
         params={{ workspaceId: pr.workspaceId, prId: pr.id }}
-        className={cx(
-          "relative flex flex-col gap-1 border-b border-line/60 px-4 py-2.5 hover:bg-raised/60",
-          selected && "bg-raised",
-        )}
+        className={listRow(selected)}
       >
-        {pr.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-mono text-muted">#{pr.number}</span>
-          <span className="ml-auto flex items-center gap-1.5">
-            <Chip
-              title={
-                pr.source === "user"
-                  ? "Review requested from you"
-                  : pr.source === "team"
-                    ? "Review requested from your team"
-                    : "Added by hand"
-              }
-            >
-              {SOURCE_LABEL[pr.source]}
-            </Chip>
-            <NeedsYou count={pr.needsYou} />
+        <span className="flex items-center gap-2 text-2xs text-muted">
+          <span className="shrink-0">#{pr.number}</span>
+          <span className="min-w-0 truncate">
+            {pr.author} {from}
+            {!pr.requestActive && pr.source !== "manual" && ", withdrawn"}
+            {pr.isDraft && ", draft"}
           </span>
-        </div>
-        <div className="line-clamp-2 text-sm leading-5">{pr.title}</div>
-        <div className="flex min-w-0 items-center gap-1.5 text-2xs whitespace-nowrap text-muted">
-          {pr.agentRunning ? (
-            <>
-              <Lamp tone="run" /> <span className="text-run">Agent working</span>
-            </>
-          ) : status ? (
-            <>
-              <Lamp tone={status.tone} />
-              <span className="shrink-0">
-                Round {round?.roundNo}: {status.label}
-              </span>
-            </>
-          ) : (
-            <>
-              <Lamp tone="idle" /> <span>Not reviewed</span>
-            </>
-          )}
-          <span className="ml-auto flex min-w-0 items-center gap-2 overflow-hidden text-faint">
-            {pr.isDraft && <span>draft</span>}
-            {!pr.requestActive && pr.source !== "manual" && (
-              <span className="truncate" title="The review request was withdrawn">
-                withdrawn
-              </span>
-            )}
-            {pr.author && <span className="truncate">{pr.author}</span>}
-            <span className="shrink-0">{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
+          <span className="ml-auto shrink-0 text-faint">{timeAgo(pr.updatedAtGh ?? pr.createdAt)}</span>
+        </span>
+        <span className="flex items-start gap-2">
+          <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5">{pr.title}</span>
+          <NeedsYou count={pr.needsYou} />
+        </span>
+        <span className="mt-0.5 flex items-center gap-2 text-2xs text-muted">
+          <LineMark line={reviewLine(pr)} />
+          <span className="min-w-0 truncate">
+            {reviewState(pr)}
+            {round && round.roundNo > 1 && `, round ${round.roundNo}`}
           </span>
-        </div>
+        </span>
       </Link>
     </ReviewMenu>
   );

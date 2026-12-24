@@ -25,6 +25,7 @@ import {
 import { errorMessage, log, now } from "../util";
 import { InputQueue } from "./input-queue";
 import { mapMessage, summarizeTool } from "./mapper";
+import { pluginSettings } from "./plugins";
 
 export type Role = "build" | "refinement" | "review" | "prep" | "chat" | "linear_sync";
 export type RunState =
@@ -135,10 +136,6 @@ export function createSession(spec: {
 
 // ---------- live sessions ----------
 
-function pluginOverrides(): Record<string, boolean> {
-  return Object.fromEntries(getSettings().pluginDenylist.map((p) => [p, false]));
-}
-
 class AgentSession {
   private q: Query | null = null;
   private input: InputQueue | null = null;
@@ -173,10 +170,7 @@ class AgentSession {
       env: { ...childEnv, ...(roleOptions.env ?? {}), SF_OWNER: config.home },
       permissionMode: row.permission_mode,
       includePartialMessages: true,
-      settings: {
-        ...(typeof roleOptions.settings === "object" ? roleOptions.settings : {}),
-        enabledPlugins: pluginOverrides(),
-      },
+      settings: pluginSettings(getSettings().pluginDenylist, roleOptions.settings),
       canUseTool: (toolName, toolInput, opts) => this.canUseTool(toolName, toolInput, opts),
       stderr: (data) => {
         if (/error/i.test(data)) log.warn(`[${row.role} ${row.id.slice(0, 8)}]`, data.trim().slice(0, 500));
@@ -295,7 +289,8 @@ class AgentSession {
         input,
         summary,
         reason: reason || null,
-        canAlwaysAllow: (opts.suggestions?.length ?? 0) > 0,
+        // The factory's own tools only ask when this particular use needs the user.
+        canAlwaysAllow: !toolName.startsWith("mcp__factory__") && (opts.suggestions?.length ?? 0) > 0,
       };
     }
     const rec = createInteraction({

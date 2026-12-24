@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
+  CreateItemBody,
   Finding,
   Interaction,
   InteractionResponse,
@@ -18,6 +19,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
+import { findingsHeading } from "@sf/shared";
 import { ApiError, type Method, type StreamHandlers, type Transport } from "../lib/transport";
 import * as fx from "./fixtures";
 
@@ -25,7 +27,7 @@ const db = {
   workspaces: structuredClone(fx.workspaces),
   items: structuredClone(fx.items),
   reviews: structuredClone(fx.reviews),
-  chats: [] as Chat[],
+  chats: structuredClone(fx.chats),
   rounds: structuredClone(fx.rounds),
   findings: structuredClone(fx.findings),
   interactions: structuredClone(fx.interactions),
@@ -177,7 +179,7 @@ async function runItemTurn(
 }
 
 function permissionFor(mode: Mode) {
-  return mode === "planning" ? "plan" : "acceptEdits";
+  return mode === "planning" ? "plan" : "auto";
 }
 
 function setInteraction(interaction: Interaction, response: InteractionResponse) {
@@ -208,6 +210,12 @@ function respond(id: string, body: InteractionResponse) {
           input: { file_path: "apps/web/src/lib/billing/api.ts" },
           output: "export const getInvoices = ...",
         },
+      });
+    } else if (body.kind === "plan_approval" && body.decision === "approve_only") {
+      patchItem(item.id, {
+        planMd: (interaction.request as PlanApprovalRequest).plan,
+        planApprovedAt: now(),
+        status: "idle",
       });
     } else if (body.kind === "plan_approval") {
       push(item.thread, null, "user_text", { text: body.feedback ?? "", source: "user" });
@@ -263,7 +271,11 @@ function respond(id: string, body: InteractionResponse) {
   }
 }
 
-async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
+async function runReviewRound(
+  pr: ReviewPr,
+  kind: ReviewRound["kind"],
+  superpowers = db.settings.superpowersReviews,
+) {
   const list = db.rounds[pr.id] ?? [];
   db.rounds[pr.id] = list;
   const round: ReviewRound = {
@@ -271,6 +283,7 @@ async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
     prId: pr.id,
     roundNo: list.length + 1,
     kind,
+    method: superpowers ? "superpowers" : "standard",
     status: "reviewing",
     sessionId: uid("rsess"),
     baseSha: pr.headSha,
@@ -289,7 +302,7 @@ async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
   const t = pr.thread;
   push(t, round.sessionId, "session_start", {
     role: "review",
-    model: "claude-opus-4-7",
+    model: "claude-opus-5-6",
     effort: "xhigh",
     resumed: false,
   });
@@ -297,7 +310,7 @@ async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
     text: `Review PR #${pr.number}${kind === "initial" ? "" : ` (round ${round.roundNo}, ${kind})`}.`,
     source: "factory",
   });
-  await streamReply(t, "I read the diff and the surrounding code. Two findings, listed above.", {
+  await streamReply(t, "The diff is small. I am checking how the job behaves when the save rolls back.", {
     tool: {
       name: "Bash",
       input: { command: `gh pr diff ${pr.number}` },
@@ -335,6 +348,19 @@ async function runReviewRound(pr: ReviewPr, kind: ReviewRound["kind"]) {
     },
   ];
   db.findings.push(...fs);
+  const toolUseId = uid("tool");
+  push(t, round.sessionId, "tool_call", {
+    toolUseId,
+    name: "mcp__factory__report_findings",
+    input: {},
+    parent: null,
+  });
+  push(t, round.sessionId, "tool_result", {
+    toolUseId,
+    content: `${findingsHeading(round.id)}\n`,
+    isError: false,
+    parent: null,
+  });
   Object.assign(round, {
     status: "findings_ready",
     summary: "Solid move to the queue. One ordering bug around transactions.",
@@ -402,7 +428,7 @@ const routes: [Method, RegExp, Handler][] = [
       settings: db.settings,
       models: fx.models,
       installedPlugins: fx.installedPlugins,
-      deviceUser: "david",
+      deviceUser: "dev",
       lastSeq: fx.nextSeq(),
     }),
   ],
@@ -469,9 +495,11 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/items$/,
-    (_p, body: { workspaceId: string; linear: string; baseBranch?: string }) => {
-      const key = body.linear.match(/[A-Z]+-\d+/i)?.[0]?.toUpperCase();
-      if (!key) throw new ApiError("That doesn't look like a Linear issue key or URL", 400);
+    (_p, body: CreateItemBody) => {
+      const key = body.linear?.match(/[A-Z]+-\d+/i)?.[0]?.toUpperCase() ?? null;
+      if (body.linear && !key) throw new ApiError("That doesn't look like a Linear issue key or URL", 400);
+      const mode = body.startIn ?? (key ? "planning" : "discuss");
+      const slug = key?.toLowerCase() ?? "described-work-3f9a";
       const id = uid("it");
       const ws = db.workspaces.find((w) => w.id === body.workspaceId);
       const item: Item = {
@@ -479,10 +507,12 @@ const routes: [Method, RegExp, Handler][] = [
         workspaceId: body.workspaceId,
         thread: `item:${id}`,
         linearKey: key,
-        linearUrl: `https://linear.app/acme/issue/${key}`,
-        title: null,
-        mode: "planning",
-        status: "intake",
+        linearUrl: key && `https://linear.app/acme/issue/${key}`,
+        title: key ? null : (body.description?.slice(0, 60) ?? null),
+        description: body.description ?? null,
+        mode,
+        status: key ? "intake" : "provisioning",
+        autoAdvance: body.autoAdvance ?? !!key,
         statusReason: null,
         queuedMode: null,
         baseBranch: body.baseBranch ?? ws?.defaultBase ?? "main",
@@ -494,7 +524,7 @@ const routes: [Method, RegExp, Handler][] = [
         planMd: null,
         planApprovedAt: null,
         pr: null,
-        activity: "Reading Linear issue",
+        activity: key ? "Reading Linear issue" : "Creating worktree",
         needsYou: 0,
         costUsd: 0,
         createdAt: now(),
@@ -504,24 +534,25 @@ const routes: [Method, RegExp, Handler][] = [
       db.items.push(item);
       db.events[item.thread] = [];
       emit({ type: "item", item });
+      if (body.description) push(item.thread, null, "user_text", { text: body.description, source: "user" });
       void (async () => {
         await sleep(1500);
         patchItem(id, {
           status: "provisioning",
-          title: "Let admins export the member list",
+          title: key ? "Let admins export the member list" : "Described work",
           activity: "Creating worktree",
-          branch: `${key.toLowerCase()}-export-members`,
-          worktreePath: `/Users/david/.software-factory/worktrees/${ws?.name ?? "repo"}/${key.toLowerCase()}`,
+          branch: slug,
+          worktreePath: `/Users/dev/.software-factory/worktrees/${ws?.name ?? "repo"}/${slug}`,
         });
         await sleep(1500);
         push(item.thread, "sess_new", "session_start", {
           role: "planning",
-          model: "claude-opus-4-7",
+          model: "claude-opus-5-6",
           effort: "high",
           resumed: false,
         });
         push(item.thread, "sess_new", "user_text", {
-          text: `Plan ${key}. Explore, ask about anything unclear, then propose a plan.`,
+          text: `${mode === "discuss" ? "Look into" : "Plan"} ${key ?? "this"}.`,
           source: "factory",
         });
         await runItemTurn(
@@ -676,6 +707,7 @@ const routes: [Method, RegExp, Handler][] = [
         baseRef: ws?.defaultBase ?? "main",
         state: "OPEN",
         reviewDecision: "REVIEW_REQUIRED",
+        worktreePath: null,
         updatedAtGh: now(),
         latestRound: null,
         agentRunning: false,
@@ -700,10 +732,10 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/reviews\/([^/]+)\/start$/,
-    ([id]) => {
+    ([id], body: { superpowers?: boolean }) => {
       const pr = findReview(id!);
       if (pr.latestRound) throw new ApiError("A review round already exists", 409);
-      void runReviewRound(pr, "initial");
+      void runReviewRound(pr, "initial", body.superpowers);
       return { ok: true };
     },
   ],
@@ -718,8 +750,8 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/reviews\/([^/]+)\/new-round$/,
-    ([id], body: { fresh: boolean }) => {
-      void runReviewRound(findReview(id!), body.fresh ? "fresh" : "incremental");
+    ([id], body: { fresh: boolean; superpowers?: boolean }) => {
+      void runReviewRound(findReview(id!), body.fresh ? "fresh" : "incremental", body.superpowers);
       return { ok: true };
     },
   ],

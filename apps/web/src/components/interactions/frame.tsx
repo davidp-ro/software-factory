@@ -24,20 +24,18 @@ export function CardFrame({
     <section
       className={cx(
         "overflow-hidden rounded-md border bg-panel",
-        pending ? "border-andon/50 shadow-[0_0_0_3px_var(--andon-tint)]" : "border-line",
+        pending ? "border-line-strong" : "border-line",
       )}
     >
-      {pending && <div className="hazard h-1 opacity-80" />}
+      {pending && <div className="hazard h-1.5" />}
       <header className="flex items-center gap-2 px-3 py-2">
-        <span className={cx("shrink-0", pending ? "text-andon" : "text-muted")}>{icon}</span>
+        <span className={cx("shrink-0", pending ? "text-fg" : "text-muted")}>{icon}</span>
         <h3 className="min-w-0 flex-1 truncate text-xs font-semibold">{title}</h3>
         {meta && <span className="shrink-0 text-2xs text-muted">{meta}</span>}
       </header>
       {children && <div className="px-3 pb-3">{children}</div>}
       {footer && (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-raised/40 px-3 py-2">
-          {footer}
-        </footer>
+        <footer className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">{footer}</footer>
       )}
     </section>
   );

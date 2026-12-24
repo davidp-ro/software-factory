@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 
@@ -46,15 +46,60 @@ function inside(root: string, target: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+/** Whether `..` follows a named folder. If that folder is a link, `..` leads next to its target instead. */
+function backtracks(p: string): boolean {
+  const parts = p.split("/").filter((part) => part !== "" && part !== ".");
+  return parts.some((part, i) => part === ".." && i > 0 && parts[i - 1] !== "..");
+}
+
 export function allowedPath(p: string, roots: ReviewRoots, cwd = roots.cwd): boolean {
-  if (p.startsWith("~")) return false;
+  if (p.startsWith("~") || backtracks(p)) return false;
   const target = realish(resolve(cwd, p));
   return [roots.cwd, ...roots.extra].some((r) => inside(realish(r), target));
+}
+
+/** The folder `cd` leads to, or null when it is off limits or behind a link, which `cd ..` leaves by name. */
+function enterDir(dir: string, roots: ReviewRoots, cwd: string): string | null {
+  if (/^[-+]/.test(dir) || !allowedPath(dir, roots, cwd)) return null;
+  const named = resolve(cwd, dir);
+  const target = inside(roots.cwd, named) ? join(realish(roots.cwd), relative(roots.cwd, named)) : named;
+  return realish(target) === target ? target : null;
+}
+
+/** Whether there is an entry at this path, including a link that leads nowhere. */
+const hasEntry = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+
+/** Whether git run in this folder uses the checkout's repository, not one nested in it or around another root. */
+function usesCheckoutRepo(cwd: string, roots: ReviewRoots): boolean {
+  const root = realish(roots.cwd);
+  if (!inside(root, cwd)) return false;
+  // Git also accepts a plain folder holding a repository's files, whose config can run programs.
+  for (let dir = cwd; dir !== root; dir = dirname(dir))
+    if (hasEntry(join(dir, "HEAD")) || hasEntry(join(dir, ".git"))) return false;
+  return true;
 }
 
 // ---------- shell parsing ----------
 
 type Token = { op: string } | { word: string };
+
+/** The text of a double-quoted string starting after its quote, or null when it is open or gets expanded. */
+function doubleQuoted(command: string, start: number): { text: string; end: number } | null {
+  let text = "";
+  for (let i = start; i < command.length; i++) {
+    const c = command[i]!;
+    if (c === '"') return { text, end: i };
+    if (c === "$" || c === "`" || c === "!") return null;
+    const next = command[i + 1];
+    // A backslash only escapes these here; before anything else it is an ordinary character.
+    if (c === "\\" && next !== undefined && '$`"\\'.includes(next)) {
+      text += next;
+      i++;
+    } else if (c === "\\" && (next === "\n" || next === "!")) return null;
+    else text += c;
+  }
+  return null;
+}
 
 /**
  * Splits a command into words and the operators `|`, `||`, `&&`, `;`. Returns null for anything else the
@@ -78,13 +123,11 @@ export function tokenize(command: string): Token[] | null {
       inWord = true;
       i = end;
     } else if (c === '"') {
-      const end = command.indexOf('"', i + 1);
-      if (end < 0) return null;
-      const body = command.slice(i + 1, end);
-      if (/[$`\\!]/.test(body)) return null;
-      word += body;
+      const quoted = doubleQuoted(command, i + 1);
+      if (!quoted) return null;
+      word += quoted.text;
       inWord = true;
-      i = end;
+      i = quoted.end;
     } else if (c === " " || c === "\t") {
       flush();
     } else if (c === "\n" || c === ";") {
@@ -109,15 +152,21 @@ export function tokenize(command: string): Token[] | null {
   return out;
 }
 
-function simpleCommands(tokens: Token[]): string[][] | null {
-  const cmds: string[][] = [[]];
+export interface Command {
+  argv: string[];
+  /** The operator before it, or null for the first one. */
+  op: string | null;
+}
+
+export function simpleCommands(tokens: Token[]): Command[] | null {
+  const cmds: Command[] = [{ argv: [], op: null }];
   for (const t of tokens) {
-    if ("op" in t) {
-      if (cmds[cmds.length - 1]!.length === 0) return null;
-      cmds.push([]);
-    } else cmds[cmds.length - 1]!.push(t.word);
+    const last = cmds[cmds.length - 1]!;
+    if ("word" in t) last.argv.push(t.word);
+    else if (last.argv.length === 0) return null;
+    else cmds.push({ argv: [], op: t.op });
   }
-  if (cmds[cmds.length - 1]!.length === 0) cmds.pop();
+  if (cmds[cmds.length - 1]!.argv.length === 0) cmds.pop();
   return cmds.length ? cmds : null;
 }
 
@@ -323,7 +372,11 @@ function checkArgs(args: string[], spec: Spec, roots: ReviewRoots, cwd: string):
     const cluster = a.slice(1);
     for (let k = 0; k < cluster.length; k++) {
       const ch = cluster[k]!;
-      if (spec.short?.includes(ch)) continue;
+      if (spec.short?.includes(ch)) {
+        // A number attached to a flag, like -A8 or -U10
+        if (spec.numeric) while (/\d/.test(cluster[k + 1] ?? "")) k++;
+        continue;
+      }
       if (spec.shortArg?.includes(ch)) {
         if (k === cluster.length - 1) {
           const value = args[++i];
@@ -348,6 +401,12 @@ function allowedPositional(word: string, roots: ReviewRoots, cwd: string): boole
 function commandOk(argv: string[], roots: ReviewRoots, cwd: string): boolean {
   const [cmd, ...args] = argv as [string, ...string[]];
   if (cmd === "git") {
+    if (args[0] === "-C") {
+      const dir = args[1];
+      if (!dir || !allowedPath(dir, roots, cwd)) return false;
+      return commandOk(["git", ...args.slice(2)], roots, realish(resolve(cwd, dir)));
+    }
+    if (!usesCheckoutRepo(cwd, roots)) return false;
     const [sub, ...rest] = args;
     if (sub === "branch") {
       // Listing only: a positional name would create a branch unless it is a --list pattern or --contains commit.
@@ -398,18 +457,28 @@ function findOk(args: string[], roots: ReviewRoots, cwd: string): boolean {
   return true;
 }
 
+/** For sessions using this policy: each command starts in the session's folder, not where the last one ended. */
+export const READ_ONLY_SHELL_ENV = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1" };
+
 export function isReadOnlyCommand(command: string, roots: ReviewRoots): boolean {
   const tokens = tokenize(command);
   const cmds = tokens && simpleCommands(tokens);
   if (!cmds) return false;
-  let cwd = roots.cwd;
-  for (const argv of cmds) {
-    if (argv[0] === "cd") {
-      if (argv.length !== 2 || !allowedPath(argv[1]!, roots, cwd)) return false;
-      cwd = resolve(cwd, argv[1]!);
+  // A cd can fail or be skipped, so a command has to be fine in every folder the shell may be in.
+  let possible = [realish(roots.cwd)];
+  let current = possible;
+  for (const [i, { argv, op }] of cmds.entries()) {
+    if (op === ";" || op === "||") current = possible;
+    if (argv[0] !== "cd") {
+      if (!current.every((dir) => commandOk(argv, roots, dir))) return false;
       continue;
     }
-    if (!commandOk(argv, roots, cwd)) return false;
+    if (argv.length !== 2 || op === "|" || cmds[i + 1]?.op === "|") return false;
+    const entered = current.map((dir) => enterDir(argv[1]!, roots, dir)).filter((dir) => dir !== null);
+    if (entered.length < current.length) return false;
+    possible = [...new Set([...possible, ...entered])];
+    // What follows with && only runs once the cd worked, unless the cd itself may have been skipped.
+    current = op === "||" ? possible : entered;
   }
   return true;
 }

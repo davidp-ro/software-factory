@@ -36,6 +36,10 @@ export function slugify(text: string, max = 40): string {
     .replace(/-+$/, "");
 }
 
+/** Branch for work without a ticket. The id keeps it from adopting an unrelated branch of the same name. */
+export const describedBranch = (title: string, itemId: string) =>
+  `${slugify(title) || "work"}-${itemId.slice(0, 4)}`;
+
 const exists = (p: string) =>
   stat(p).then(
     () => true,
@@ -52,6 +56,12 @@ async function refExists(repo: string, ref: string) {
     () => false,
   );
 }
+
+const isAncestor = (path: string, commit: string, of: string) =>
+  git(path, ["merge-base", "--is-ancestor", commit, of]).then(
+    () => true,
+    () => false,
+  );
 
 /** Creates the item's worktree on its own branch, off origin/<base> (or adopts an existing branch). */
 export async function createWorktree(
@@ -111,14 +121,7 @@ export async function worktreeState(path: string) {
   const head = await git(path, ["rev-parse", "HEAD"]);
   const remote = await git(path, ["ls-remote", "origin", `refs/heads/${branch}`]).catch(() => "");
   const remoteSha = remote.split("\t")[0] || null;
-  const pushed =
-    remoteSha === head ||
-    (remoteSha
-      ? await git(path, ["merge-base", "--is-ancestor", "HEAD", remoteSha]).then(
-          () => true,
-          () => false,
-        )
-      : false);
+  const pushed = remoteSha === head || (remoteSha ? await isAncestor(path, "HEAD", remoteSha) : false);
   return { dirty, branch, head, remoteSha, pushed };
 }
 
@@ -127,12 +130,14 @@ export async function removeWorktree(
   ws: Workspace,
   path: string,
   branch: string | null,
+  base: string,
 ): Promise<string | null> {
   if (!(await exists(path))) return null;
   const state = await worktreeState(path).catch(() => null);
   if (!state) return "could not read worktree state";
   if (state.dirty) return "worktree has uncommitted changes";
-  if (!state.pushed) return "worktree has unpushed commits";
+  if (!state.pushed && !(await isAncestor(path, "HEAD", `refs/remotes/origin/${base}`)))
+    return "worktree has unpushed commits";
   await git(ws.repoPath, ["worktree", "remove", path]);
   if (branch) await git(ws.repoPath, ["branch", "-D", branch]).catch(() => {});
   await git(ws.repoPath, ["worktree", "prune"]).catch(() => {});

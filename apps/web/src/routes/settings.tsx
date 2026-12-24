@@ -1,8 +1,8 @@
-import type { Effort, RoleDefaults, Settings } from "@sf/shared";
+import { type Effort, type RoleDefaults, type Settings, superpowersPlugin } from "@sf/shared";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "../components/pane";
-import { Spinner } from "../components/ui/bits";
+import { Spinner, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { Input, Switch } from "../components/ui/field";
 import { Select } from "../components/ui/select";
@@ -16,6 +16,7 @@ import { WorkspacesSection } from "./workspaces";
 
 const ROLES: { key: keyof Settings["defaults"]; label: string; hint: string }[] = [
   { key: "prep", label: "Prep", hint: "Reads the Linear issue and its context" },
+  { key: "discuss", label: "Discuss", hint: "Investigates and answers before any plan" },
   { key: "planning", label: "Planning", hint: "Writes the plan with you" },
   { key: "implement", label: "Implement", hint: "Builds the change and opens the PR" },
   { key: "refinement", label: "Refinement", hint: "Handles CI and review feedback" },
@@ -32,6 +33,7 @@ export function SettingsPage() {
   }, [settings]);
   const { draft, set, dirty, patch, reset } = useDraft(general);
   const deviceUser = useDeviceUser();
+  const superpowersInstalled = superpowersPlugin(useInstalledPlugins()) !== null;
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -49,7 +51,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings">
-        {dirty && <span className="text-2xs text-andon">Unsaved changes</span>}
+        {dirty && <StatusText tone="andon" label="Unsaved changes" />}
         <Button size="sm" variant="ghost" onClick={reset} disabled={!dirty || saving}>
           Discard
         </Button>
@@ -165,6 +167,26 @@ export function SettingsPage() {
                 value={draft.guards.maxSameCheckFailures}
                 onChange={(v) => set("guards", { ...draft.guards, maxSameCheckFailures: v })}
               />
+            </div>
+          </Row>
+          <Row
+            title="Review with superpowers"
+            description="Use superpowers' code review skill for other people's PRs: a separate agent reviews the diff, then the main agent checks what it found. You can change it for each round. The Plugins setting below does not affect this."
+          >
+            <div className="flex items-center gap-2.5">
+              <Switch
+                checked={draft.superpowersReviews}
+                onChange={(v) => set("superpowersReviews", v)}
+                label="Review with superpowers"
+                disabled={!superpowersInstalled}
+              />
+              <span className="text-xs">
+                {!superpowersInstalled
+                  ? "Install the superpowers plugin in Claude Code to use this"
+                  : draft.superpowersReviews
+                    ? "On"
+                    : "Off"}
+              </span>
             </div>
           </Row>
           <Row

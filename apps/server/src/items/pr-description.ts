@@ -6,8 +6,9 @@ import { pollItemPrSoon } from "../github/poller";
 import { getPrRow, type ItemRow } from "../store";
 import { errorMessage } from "../util";
 
-/** The description with the item's Linear link at the end, added once. */
+/** The description with the item's Linear link, if it has one, at the end, added once. */
 export function withLinearFooter(item: ItemRow, body: string): string {
+  if (!item.linear_key) return body.trim();
   const footer = `Linear: ${item.linear_url ?? item.linear_key}`;
   const trimmed = body.trim();
   return trimmed.includes(footer) ? trimmed : `${trimmed}\n\n${footer}`;

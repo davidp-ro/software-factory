@@ -1,4 +1,4 @@
-import type { ChatEvent } from "@sf/shared";
+import { type ChatEvent, findingsRound } from "@sf/shared";
 
 export type ToolCallEvent = Extract<ChatEvent, { kind: "tool_call" }>;
 export type ToolResultEvent = Extract<ChatEvent, { kind: "tool_result" }>;
@@ -71,6 +71,31 @@ export function buildTimeline(events: ChatEvent[]): TimelineNode[] {
   };
 
   return build(roots);
+}
+
+const REPORT_FINDINGS_TOOL = "mcp__factory__report_findings";
+
+/** Where each round's findings go: the tool call that reported them last. */
+export function findingsPlaces(events: ChatEvent[]): Map<string, string> {
+  const reports = new Set<string>();
+  const places = new Map<string, string>();
+  for (const e of events) {
+    if (e.kind === "tool_call" && e.payload.name === REPORT_FINDINGS_TOOL) reports.add(e.payload.toolUseId);
+    if (e.kind !== "tool_result" || e.payload.isError || !reports.has(e.payload.toolUseId)) continue;
+    const round = findingsRound(e.payload.content);
+    if (round) places.set(round, e.payload.toolUseId);
+  }
+  return places;
+}
+
+/** Shortens paths inside the thread's checkout to where they are in it. */
+export function inCheckout(text: string, root: string | null): string {
+  if (!root) return text;
+  const path = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Only whole paths: not a folder whose name starts the same, or the same path inside another one.
+  return text.replace(new RegExp(`(?<![\\w./-])${path}(?![\\w.-])(/(?=[\\w.@*-]))?`, "g"), (_, inside) =>
+    inside ? "" : ".",
+  );
 }
 
 function str(v: unknown): string {

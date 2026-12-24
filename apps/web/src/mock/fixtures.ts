@@ -1,4 +1,5 @@
 import type {
+  Chat,
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
@@ -12,10 +13,11 @@ import type {
   ReviewPr,
   ReviewRound,
   Settings,
+  StartResult,
   ThreadId,
   Workspace,
 } from "@sf/shared";
-import { DEFAULT_APPEARANCE } from "@sf/shared";
+import { DEFAULT_APPEARANCE, findingsHeading } from "@sf/shared";
 
 const NOW = Date.now();
 export const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -35,9 +37,9 @@ export function ev<K extends ChatEventKind>(
 }
 
 export const models: ModelOption[] = [
-  { value: "claude-opus-4-7", label: "Opus 4.7", efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { value: "claude-sonnet-4-6", label: "Sonnet 4.6", efforts: ["low", "medium", "high"] },
-  { value: "claude-haiku-4-5", label: "Haiku 4.5", efforts: [] },
+  { value: "claude-opus-5-6", label: "Opus 5.6", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { value: "claude-sonnet-5-6", label: "Sonnet 5.6", efforts: ["low", "medium", "high"] },
+  { value: "claude-haiku-5-5", label: "Haiku 5.5", efforts: [] },
 ];
 
 export const installedPlugins = [
@@ -47,24 +49,27 @@ export const installedPlugins = [
   "figma@claude-plugins-official",
   "slack@claude-plugins-official",
   "frontend-design@claude-plugins-official",
+  "superpowers@claude-plugins-official",
 ];
 
 export const settings: Settings = {
   defaults: {
-    prep: { model: "claude-sonnet-4-6", effort: "medium" },
-    planning: { model: "claude-opus-4-7", effort: "high" },
-    implement: { model: "claude-opus-4-7", effort: "high" },
-    refinement: { model: "claude-sonnet-4-6", effort: "high" },
-    review: { model: "claude-opus-4-7", effort: "xhigh" },
-    chat: { model: "claude-sonnet-4-6", effort: "medium" },
+    prep: { model: "claude-sonnet-5-6", effort: "medium" },
+    discuss: { model: "claude-opus-5-6", effort: "high" },
+    planning: { model: "claude-opus-5-6", effort: "high" },
+    implement: { model: "claude-opus-5-6", effort: "high" },
+    refinement: { model: "claude-sonnet-5-6", effort: "high" },
+    review: { model: "claude-opus-5-6", effort: "xhigh" },
+    chat: { model: "claude-sonnet-5-6", effort: "medium" },
   },
   userName: "",
-  pluginDenylist: ["slack@claude-plugins-official"],
+  pluginDenylist: ["slack@claude-plugins-official", "superpowers@claude-plugins-official"],
   maxConcurrentTurns: 3,
   pauseBackgroundAbovePct: 85,
   poll: { inboxSec: 120, prHotSec: 60, prWarmSec: 300, prColdSec: 1800 },
   batch: { quietSec: 120, capSec: 600, checksWaitCapSec: 900 },
   guards: { maxAgentRepliesPerThread: 6, maxBotOnlyBatches: 3, maxSameCheckFailures: 3 },
+  superpowersReviews: true,
   rerequestReviews: true,
   bots: {
     actionable: ["coderabbitai[bot]", "github-advanced-security[bot]"],
@@ -92,7 +97,7 @@ export const health: Health = {
     endsEarliest: "2026-12-29T09:00:00.000Z",
     error: null,
   },
-  gh: { ok: true, login: "david", error: null },
+  gh: { ok: true, login: "dev", error: null },
   agents: { live: 5, running: 2, maxConcurrent: 3, queued: 1 },
 };
 
@@ -100,7 +105,7 @@ export const workspaces: Workspace[] = [
   {
     id: "ws_web",
     name: "web",
-    repoPath: "/Users/david/Developer/acme/web",
+    repoPath: "/Users/dev/Developer/acme/web",
     ghOwner: "acme",
     ghRepo: "web",
     ownerIsOrg: true,
@@ -115,7 +120,7 @@ export const workspaces: Workspace[] = [
   {
     id: "ws_api",
     name: "api",
-    repoPath: "/Users/david/Developer/acme/api",
+    repoPath: "/Users/dev/Developer/acme/api",
     ghOwner: "acme",
     ghRepo: "api",
     ownerIsOrg: true,
@@ -187,17 +192,23 @@ const planBilling = `## Plan: usage history on /account/billing
 
 Out of scope: PDF export, per-seat breakdown.`;
 
+/** Like the server: a stop the user has to deal with counts even when nothing was asked. */
+const STOPPED: Item["status"][] = ["intake_failed", "setup_failed", "paused", "interrupted", "error"];
+
 function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | "status">): Item {
+  const slug = partial.linearKey?.toLowerCase() ?? partial.id;
   return {
     workspaceId: "ws_web",
     thread: `item:${partial.id}`,
-    linearUrl: `https://linear.app/acme/issue/${partial.linearKey}`,
+    linearUrl: partial.linearKey && `https://linear.app/acme/issue/${partial.linearKey}`,
     title: null,
+    description: null,
     statusReason: null,
     queuedMode: null,
+    autoAdvance: true,
     baseBranch: "main",
-    branch: `${partial.linearKey.toLowerCase()}-work`,
-    worktreePath: `/Users/david/.software-factory/worktrees/web/${partial.linearKey.toLowerCase()}`,
+    branch: `${slug}-work`,
+    worktreePath: `/Users/dev/.software-factory/worktrees/web/${slug}`,
     model: null,
     effort: null,
     prep: null,
@@ -205,7 +216,7 @@ function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | 
     planApprovedAt: null,
     pr: null,
     activity: null,
-    needsYou: 0,
+    needsYou: STOPPED.includes(partial.status) ? 1 : 0,
     costUsd: 0,
     createdAt: ago(600),
     updatedAt: ago(30),
@@ -233,7 +244,49 @@ function pr(number: number, checksState: string | null, state: "OPEN" | "MERGED"
   };
 }
 
+const exportQuestion =
+  "The export button on the projects page does nothing in Safari, but works in Chrome. Find out why before we change anything.";
+
 export const items: Item[] = [
+  item({
+    id: "it_501",
+    linearKey: null,
+    title: "Export button dead in Safari",
+    description: exportQuestion,
+    mode: "discuss",
+    status: "idle",
+    autoAdvance: false,
+    branch: "export-button-dead-in-safari-3f9a",
+    costUsd: 0.46,
+    updatedAt: ago(6),
+  }),
+  item({
+    id: "it_502",
+    linearKey: null,
+    title: "Retry failed webhook deliveries",
+    description: "Failed webhooks are dropped. Retry them a few times with a delay.",
+    mode: "implement",
+    status: "waiting_user",
+    needsYou: 1,
+    autoAdvance: false,
+    branch: "retry-failed-webhook-deliveries-b71e",
+    planMd: "1. Retry with a delay that doubles.\n2. Give up after 5 attempts and log it.",
+    planApprovedAt: ago(90),
+    costUsd: 5.12,
+    updatedAt: ago(3),
+  }),
+  item({
+    id: "it_503",
+    linearKey: "ENG-433",
+    title: "Let members leave a workspace",
+    mode: "planning",
+    status: "idle",
+    autoAdvance: false,
+    planMd: "1. Add `DELETE /members/me`.\n2. Block the last owner.\n3. Add the button to the member page.",
+    planApprovedAt: ago(20),
+    costUsd: 1.31,
+    updatedAt: ago(20),
+  }),
   item({
     id: "it_431",
     linearKey: "ENG-431",
@@ -264,12 +317,12 @@ export const items: Item[] = [
     status: "waiting_user",
     needsYou: 1,
     baseBranch: "develop",
-    worktreePath: "/Users/david/.software-factory/worktrees/api/eng-412",
+    worktreePath: "/Users/dev/.software-factory/worktrees/api/eng-412",
     branch: "eng-412-rate-limit-headers",
     planMd:
       "## Plan\n\n1. Add `RateLimit-*` headers in `middleware/ratelimit.go`.\n2. Expose remaining quota from the limiter.\n3. Update the OpenAPI spec and add tests.",
     planApprovedAt: ago(48),
-    model: "claude-opus-4-7",
+    model: "claude-opus-5-6",
     effort: "max",
     costUsd: 2.17,
     updatedAt: ago(2),
@@ -414,13 +467,13 @@ function genericThread(it: Item): ChatEvent[] {
   const t = it.thread;
   const role = it.mode;
   return [
-    ev(t, S, "session_start", { role, model: "claude-opus-4-7", effort: "high", resumed: false }, 90),
+    ev(t, S, "session_start", { role, model: "claude-opus-5-6", effort: "high", resumed: false }, 90),
     ev(
       t,
       S,
       "user_text",
       {
-        text: `Work on ${it.linearKey}: ${it.title}. Follow the plan and keep commits small.`,
+        text: `Work on ${it.linearKey ? `${it.linearKey}: ` : ""}${it.title}. Follow the plan and keep commits small.`,
         source: "factory",
       },
       90,
@@ -486,6 +539,100 @@ export const events: Record<string, ChatEvent[]> = {};
 
 for (const it of items) events[it.thread] = genericThread(it);
 
+{
+  const t = "item:it_501" as const;
+  events[t] = [
+    ev(t, null, "user_text", { text: exportQuestion, source: "user" }, 14),
+    ev(
+      t,
+      S,
+      "session_start",
+      { role: "build", model: "claude-opus-5-6", effort: "high", resumed: false },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "user_text",
+      { text: `Look into this with me: "Export button dead in Safari".`, source: "factory" },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "x1",
+        name: "Grep",
+        input: { pattern: "exportProjects", path: "apps/web/src" },
+        parent: null,
+      },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      {
+        toolUseId: "x1",
+        content: "apps/web/src/routes/projects/export-button.tsx:22",
+        isError: false,
+        parent: null,
+      },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "Safari blocks it as a popup.\n\n`export-button.tsx:22` waits for the export to finish and only then calls `window.open`. Safari allows that only straight after a click, and Chrome gives you a few seconds.\n\nTwo ways to fix it:\n\n1. Open the tab first and point it at the file once it is ready. Smallest change.\n2. Download through a hidden link instead, with no new tab. This also works with popups turned off.\n\nI would take the second. Should the file still open in a tab for people who use Chrome?",
+        parent: null,
+      },
+      6,
+    ),
+    ev(
+      t,
+      S,
+      "result",
+      {
+        subtype: "success",
+        isError: false,
+        costUsd: 0.46,
+        durationMs: 141_000,
+        numTurns: 11,
+        terminalReason: null,
+        errors: [],
+      },
+      6,
+    ),
+  ];
+}
+
+{
+  const t = "item:it_502" as const;
+  interactions.push({
+    id: "int_open_pr",
+    thread: t,
+    kind: "tool_approval",
+    status: "pending",
+    request: {
+      toolName: "mcp__factory__open_pr",
+      input: {
+        title: "Retry failed webhook deliveries",
+        body: "Failed deliveries are retried up to 5 times, with a delay that doubles from 30 seconds.\n\n- A delivery that still fails is logged with its last response.\n- `4xx` responses other than `429` are not retried.\n\nTested with unit tests for the delays and a delivery that fails twice, then succeeds.",
+      },
+      summary: "Open PR: Retry failed webhook deliveries",
+      reason: "Auto-advance is off for this item.",
+      canAlwaysAllow: false,
+    },
+    response: null,
+    createdAt: ago(3),
+    answeredAt: null,
+  });
+  events[t]!.push(ev(t, S, "interaction", { interactionId: "int_open_pr", kind: "tool_approval" }, 3));
+}
+
 // ENG-431: full planning thread with a nested subagent, an answered question and a pending plan approval
 {
   const t: ThreadId = "item:it_431";
@@ -520,7 +667,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       thread: t,
       kind: "plan_approval",
       status: "pending",
-      request: { plan: planBilling, planFilePath: "/Users/david/.claude/plans/eng-431-usage-history.md" },
+      request: { plan: planBilling, planFilePath: "/Users/dev/.claude/plans/eng-431-usage-history.md" },
       response: null,
       createdAt: ago(4),
       answeredAt: null,
@@ -532,7 +679,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "planning", model: "claude-opus-4-7", effort: "high", resumed: false },
+      { role: "planning", model: "claude-opus-5-6", effort: "high", resumed: false },
       30,
     ),
     ev(
@@ -797,7 +944,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "planning", model: "claude-opus-4-7", effort: "high", resumed: false },
+      { role: "planning", model: "claude-opus-5-6", effort: "high", resumed: false },
       14,
     ),
     ev(t, S, "user_text", { text: "Plan ENG-418 using the Linear context above.", source: "factory" }, 14),
@@ -876,7 +1023,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "implement", model: "claude-opus-4-7", effort: "max", resumed: false },
+      { role: "implement", model: "claude-opus-5-6", effort: "max", resumed: false },
       50,
     ),
     ev(t, S, "mode_change", { permissionMode: "acceptEdits", mode: "implement" }, 50),
@@ -996,7 +1143,7 @@ for (const it of items) events[it.thread] = genericThread(it);
       t,
       S,
       "session_start",
-      { role: "refinement", model: "claude-sonnet-4-6", effort: "high", resumed: true },
+      { role: "refinement", model: "claude-sonnet-5-6", effort: "high", resumed: true },
       8,
     ),
     ev(
@@ -1144,6 +1291,7 @@ function round(
 ): ReviewRound {
   return {
     kind: "initial",
+    method: "standard",
     sessionId: "rsess_1",
     baseSha: "a1b2c3d4e5",
     headSha: "f6e7d8c9b0",
@@ -1176,6 +1324,7 @@ export const rounds: Record<string, ReviewRound[]> = {
       prId: "pr_1296",
       roundNo: 2,
       kind: "incremental",
+      method: "superpowers",
       status: "awaiting_confirm",
       summary:
         "The preload fixes the default listing, but `include=owner` still triggers per-project queries. Also needs an index for the new join.",
@@ -1224,6 +1373,7 @@ export const findings: Finding[] = findings1296;
 function review(partial: Partial<ReviewPr> & Pick<ReviewPr, "id" | "number" | "title">): ReviewPr {
   return {
     workspaceId: "ws_web",
+    worktreePath: `/Users/dev/.software-factory/worktrees/web/review-pr-${partial.number}`,
     thread: `review:${partial.id}`,
     url: `https://github.com/acme/web/pull/${partial.number}`,
     author: null,
@@ -1306,6 +1456,7 @@ export const reviews: ReviewPr[] = [
 // PR #1296: review thread with a pending review_post confirmation
 {
   const t: ThreadId = "review:pr_1296";
+  const REVIEW_1296 = reviews.find((r) => r.id === "pr_1296")!.worktreePath;
   const draftReq = {
     roundId: "rd_1296_2",
     prUrl: "https://github.com/acme/web/pull/1296",
@@ -1362,7 +1513,7 @@ export const reviews: ReviewPr[] = [
       t,
       R,
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       25,
     ),
     ev(
@@ -1404,7 +1555,7 @@ export const reviews: ReviewPr[] = [
       {
         toolUseId: "tr_2",
         name: "Read",
-        input: { file_path: "app/serializers/project_serializer.rb" },
+        input: { file_path: `${REVIEW_1296}/app/serializers/project_serializer.rb` },
         parent: null,
       },
       23,
@@ -1424,11 +1575,15 @@ export const reviews: ReviewPr[] = [
     ev(
       t,
       R,
-      "assistant_text",
-      {
-        text: "Five findings for round 2. The blocker is the `include=owner` path; details in the findings list above.",
-        parent: null,
-      },
+      "tool_call",
+      { toolUseId: "tr_3", name: "mcp__factory__report_findings", input: {}, parent: null },
+      20,
+    ),
+    ev(
+      t,
+      R,
+      "tool_result",
+      { toolUseId: "tr_3", content: `${findingsHeading("rd_1296_2")}\n`, isError: false, parent: null },
       20,
     ),
     ev(
@@ -1474,7 +1629,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs3",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       100,
     ),
     ev(
@@ -1513,7 +1668,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs4",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       3,
     ),
     ev(t, "rs4", "user_text", { text: "Review PR #1288.", source: "factory" }, 3),
@@ -1534,7 +1689,7 @@ export const reviews: ReviewPr[] = [
       t,
       "rs5",
       "session_start",
-      { role: "review", model: "claude-opus-4-7", effort: "xhigh", resumed: false },
+      { role: "review", model: "claude-opus-5-6", effort: "xhigh", resumed: false },
       60,
     ),
     ev(
@@ -1556,3 +1711,142 @@ export const reviews: ReviewPr[] = [
 }
 
 for (const r of reviews) events[r.thread] ??= [];
+
+function chat(partial: Partial<Chat> & Pick<Chat, "id" | "title">): Chat {
+  return {
+    workspaceId: "ws_web",
+    thread: `chat:${partial.id}`,
+    model: null,
+    effort: null,
+    agentRunning: false,
+    activity: null,
+    needsYou: 0,
+    createdAt: ago(60 * 24),
+    updatedAt: ago(60 * 20),
+    archivedAt: null,
+    ...partial,
+  };
+}
+
+export const chats: Chat[] = [
+  chat({ id: "ch_1", title: "Safari export bug", createdAt: ago(16), updatedAt: ago(12) }),
+  chat({ id: "ch_2", title: "Where org memberships are cached" }),
+  chat({ id: "ch_3", title: "What is left for the billing release", updatedAt: ago(60 * 44) }),
+];
+
+{
+  const t: ThreadId = "chat:ch_1";
+  const S = "chat_1";
+  const started: StartResult[] = [
+    {
+      ref: "described",
+      kind: "item",
+      status: "started",
+      id: "it_501",
+      label: "Export button dead in Safari",
+      message: "Discuss, auto-advance off",
+    },
+  ];
+  const repo = workspaces.find((w) => w.id === "ws_web")!.repoPath;
+  events[t] = [
+    ev(
+      t,
+      S,
+      "user_text",
+      { text: "Did anything about the CSV export change in the last two weeks?", source: "user" },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_1",
+        name: "Bash",
+        input: { command: `git -C ${repo} log --since=2.weeks --oneline -- src/export` },
+        parent: null,
+      },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      {
+        toolUseId: "tc_1",
+        content: "4be19d2 Stream large CSV exports",
+        isError: false,
+        parent: null,
+      },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_2",
+        name: "Read",
+        input: { file_path: `${repo}/src/export/download.ts` },
+        parent: null,
+      },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      { toolUseId: "tc_2", content: "export async function download() {}", isError: false, parent: null },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "One commit: `4be19d2`, *Stream large CSV exports*. The button now waits for the whole export before it calls `window.open`, and Safari blocks that as a popup.",
+        parent: null,
+      },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "user_text",
+      {
+        text: "That would explain the dead button in Safari. Look into it, but don't change anything yet.",
+        source: "user",
+      },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_3",
+        name: "mcp__factory__start_implementation",
+        input: { description: exportQuestion, startIn: "discuss" },
+        parent: null,
+      },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      { toolUseId: "tc_3", content: JSON.stringify({ results: started }), isError: false, parent: null },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "Started in Discuss, so it only investigates. It stops there until you move it on.",
+        parent: null,
+      },
+      12,
+    ),
+  ];
+}

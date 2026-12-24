@@ -24,8 +24,8 @@ const SIZES = Array.from(
 
 /** Theme defaults, matching styles.css. */
 const DEFAULT_COLORS = {
-  attentionColor: { dark: "#f2c230", light: "#c79500" },
-  accentColor: { dark: "#6fa3f2", light: "#2f6fd0" },
+  attentionColor: { dark: "#f2c230", light: "#e3ad00" },
+  accentColor: { dark: "#8db4f5", light: "#1f59ad" },
 };
 
 /** Applies every change at once and saves it shortly after, separately from the rest of Settings. */

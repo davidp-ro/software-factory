@@ -6,28 +6,25 @@
 /* Each color is a light/dark pair; the theme setting only switches color-scheme. */
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#eef0f3, #15171b);
-  --panel: light-dark(#ffffff, #1a1d22);
-  --raised: light-dark(#f5f6f8, #20242a);
-  --sunken: light-dark(#f2f3f5, #121418);
-  --line: light-dark(#dde1e6, #2a2f36);
-  --line-strong: light-dark(#c6ccd4, #39404a);
-  --fg: light-dark(#1b1f25, #dde1e6);
-  --muted: light-dark(#5c6570, #8f97a2);
-  --faint: light-dark(#8a929c, #5f6772);
-  --andon: light-dark(#c79500, #f2c230);
+  --ground: light-dark(#e6eae5, #161b19);
+  --panel: light-dark(#f7f9f6, #1d2321);
+  --raised: light-dark(#e9ede8, #272f2b);
+  --sunken: light-dark(#eef1ed, #171c1a);
+  --line: light-dark(#cfd6cf, #333b37);
+  --line-strong: light-dark(#b2bcb3, #48524d);
+  --fg: light-dark(#18201c, #e3e8e4);
+  --muted: light-dark(#54605a, #98a39c);
+  --faint: light-dark(#5e6a63, #86928b);
+  --andon: light-dark(#e3ad00, #f2c230);
   --andon-fg: #1a1604;
   --andon-tint: light-dark(rgb(242 194 48 / 0.16), rgb(242 194 48 / 0.09));
-  --run: light-dark(#1f8ea0, #4fb8c9);
-  --ok: light-dark(#2f8a50, #5bb37a);
-  --warn: light-dark(#c0661b, #e0883a);
-  --err: light-dark(#c93a32, #e5534b);
+  --run: light-dark(#0f6c7d, #5cc3d6);
+  --ok: light-dark(#23703f, #6cc08a);
+  --warn: light-dark(#9c4a0b, #e8964a);
+  --err: light-dark(#b52f27, #f07a6e);
   --err-tint: light-dark(rgb(201 58 50 / 0.08), rgb(229 83 75 / 0.1));
   --warn-tint: light-dark(rgb(192 102 27 / 0.08), rgb(224 136 58 / 0.1));
-  --plan: light-dark(#6a55d6, #a493f0);
-  --impl: light-dark(#2f6fd0, #6fa3f2);
-  --refine: light-dark(#24876f, #58b7a0);
-  --focus: light-dark(#2f6fd0, #6fa3f2);
+  --focus: light-dark(#1f59ad, #8db4f5);
 
   /* Appearance settings override these at runtime (lib/appearance.ts). */
   --ui-fs: 14px;
@@ -62,10 +59,10 @@
   --color-err: var(--err);
   --color-err-tint: var(--err-tint);
   --color-warn-tint: var(--warn-tint);
-  --color-plan: var(--plan);
-  --color-impl: var(--impl);
-  --color-refine: var(--refine);
   --color-focus: var(--focus);
+  --radius: 3px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
   --text-2xs: calc(var(--ui-fs) - 2px);
   --text-2xs--line-height: calc(var(--ui-fs) + 2px);
   --text-xs: calc(var(--ui-fs) - 1px);
@@ -74,6 +71,22 @@
   --text-sm--line-height: calc(var(--ui-fs) + 6px);
   --text-base: calc(var(--ui-fs) + 1px);
   --text-base--line-height: calc(var(--ui-fs) + 8px);
+}
+
+/* A running station is a moving belt. */
+@keyframes belt {
+  to {
+    background-position: 16px 0;
+  }
+}
+.belt {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--panel) 45%, transparent) 6px 11.3px
+  );
+  background-size: 16px 100%;
+  animation: belt 1.4s linear infinite;
 }
 
 @layer base {
@@ -143,6 +156,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .belt,
   .lamp-pulse,
   .streaming-caret .md > :last-child::after {
     animation: none;

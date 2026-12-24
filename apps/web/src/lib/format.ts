@@ -59,3 +59,5 @@ export function lineRange(startLine: number | null, line: number | null): string
   if (line === null) return "";
   return startLine !== null && startLine !== line ? `${startLine}-${line}` : String(line);
 }
+
+export const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

@@ -1,5 +1,5 @@
 import { ArrowUp } from "lucide-react";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../lib/format";
 import { Kbd } from "../ui/bits";
 
@@ -8,11 +8,14 @@ export function Composer({
   disabled,
   placeholder = "Message the agent",
   hint,
+  insert,
 }: {
   onSend: (text: string) => Promise<unknown>;
   disabled?: boolean;
   placeholder?: string;
   hint?: string;
+  /** Text put in the box from elsewhere on the page; a new one takes the place of the last. */
+  insert?: { text: string } | null;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -25,6 +28,18 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
+
+  const inserted = useRef("");
+  useEffect(() => {
+    if (!insert) return;
+    const last = inserted.current;
+    inserted.current = insert.text;
+    setText((t) => {
+      if (last && t.includes(last)) return t.replace(last, () => insert.text);
+      return t.trim() ? `${t.trimEnd()}\n\n${insert.text}` : insert.text;
+    });
+    ref.current?.focus();
+  }, [insert]);
 
   const send = async () => {
     const value = text.trim();
@@ -49,10 +64,10 @@ export function Composer({
   };
 
   return (
-    <div className="border-t border-line bg-panel px-4 pt-3 pb-3">
+    <div className="mx-auto w-full max-w-[820px] px-5 pt-1 pb-3">
       <div
         className={cx(
-          "mx-auto flex max-w-[820px] items-end gap-2 rounded-lg border border-line bg-sunken px-3 py-2 focus-within:border-focus",
+          "flex items-end gap-2 rounded-md border border-line-strong bg-sunken px-3 py-2 focus-within:border-focus",
           disabled && "opacity-60",
         )}
       >
@@ -78,7 +93,7 @@ export function Composer({
           <ArrowUp size={15} />
         </button>
       </div>
-      <div className="mx-auto mt-1.5 flex max-w-[820px] items-center gap-3 text-2xs text-faint">
+      <div className="mt-1.5 flex items-center gap-3 text-2xs text-faint">
         <span className="flex items-center gap-1">
           <Kbd>Enter</Kbd> send
         </span>

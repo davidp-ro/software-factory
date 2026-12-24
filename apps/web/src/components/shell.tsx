@@ -99,9 +99,9 @@ function useBadge() {
 
 const SECTIONS = ["implement", "review", "chat"] as const;
 type Section = (typeof SECTIONS)[number];
-const SECTION_KEYS: Record<string, Section> = { i: "implement", r: "review", c: "chat" };
+const SECTION_KEYS: Record<string, Section> = { w: "implement", i: "implement", r: "review", c: "chat" };
 
-/** g then a key: o/s go to Overview/Settings, i/r/c to a section of the current (or first) workspace. */
+/** g then a key: o/s go to Overview/Settings, w/r/c to a section of the current (or first) workspace. */
 function useGlobalKeys() {
   const navigate = useNavigate();
   const workspaces = useWorkspaces();
@@ -143,7 +143,7 @@ const SECTION_NAV: Record<
   Section,
   { label: string; icon: ReactNode; key: string; count: keyof NeedsYouCounts }
 > = {
-  implement: { label: "Implement", icon: <Hammer size={15} />, key: "i", count: "items" },
+  implement: { label: "Work", icon: <Hammer size={15} />, key: "w", count: "items" },
   review: { label: "Review", icon: <GitPullRequest size={15} />, key: "r", count: "reviews" },
   chat: { label: "Chat", icon: <MessageSquare size={15} />, key: "c", count: "chats" },
 };
@@ -177,7 +177,7 @@ function Sidebar() {
   const { collapsed, toggle } = useCollapsed();
 
   return (
-    <nav className="flex w-[212px] shrink-0 flex-col border-r border-line bg-panel">
+    <nav className="flex w-[212px] shrink-0 flex-col bg-ground">
       <div className="flex h-12 shrink-0 items-center gap-2.5 px-4">
         <img src="/icon.svg" alt="" className="size-5" />
         <span className="text-sm font-semibold tracking-tight">Software Factory</span>
@@ -237,7 +237,7 @@ function WorkspaceGroup({
       <WorkspaceMenu ws={ws}>
         <Collapsible.Trigger
           title={current ? repo : `${repo} (click to ${open ? "collapse" : "expand"})`}
-          className="group flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted"
+          className="group flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-2xs font-semibold text-faint hover:text-muted"
         >
           <ChevronRight
             size={12}
@@ -256,7 +256,7 @@ function WorkspaceGroup({
               to={SECTION_PATH[section]}
               params={{ workspaceId: ws.id }}
               className="group flex h-8 items-center gap-2.5 rounded-md pr-2 pl-5 text-sm text-muted hover:bg-raised hover:text-fg"
-              activeProps={{ className: "bg-raised !text-fg" }}
+              activeProps={{ className: "!bg-panel !text-fg" }}
             >
               {nav.icon}
               <span className="flex-1">{nav.label}</span>
@@ -297,7 +297,7 @@ function NavLink({
     <Link
       to={to}
       className="group flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted hover:bg-raised hover:text-fg"
-      activeProps={{ className: "bg-raised !text-fg" }}
+      activeProps={{ className: "!bg-panel !text-fg" }}
     >
       {icon}
       <span className="flex-1">{label}</span>

@@ -1,7 +1,6 @@
-import type { Mode } from "@sf/shared";
 import type { ReactNode } from "react";
 import { cx } from "../../lib/format";
-import { MODE_LABEL, TONE_BG, TONE_TEXT, type Tone } from "../../lib/status";
+import { TONE_BG, TONE_TEXT, type Tone } from "../../lib/status";
 
 export function Lamp({ tone, className }: { tone: Tone; className?: string }) {
   return (
@@ -22,9 +21,7 @@ export function StatusText({ tone, label, className }: { tone: Tone; label: stri
   return (
     <span className={cx("inline-flex items-center gap-1.5", className)}>
       <Lamp tone={tone} />
-      <span className={cx("text-xs", tone === "idle" || tone === "off" ? "text-muted" : TONE_TEXT[tone])}>
-        {label}
-      </span>
+      <span className="text-xs text-fg">{label}</span>
     </span>
   );
 }
@@ -44,34 +41,12 @@ export function Chip({
     <span
       title={title}
       className={cx(
-        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border px-1.5 text-2xs font-medium",
-        tone ? cx(TONE_TEXT[tone], "border-current/30") : "border-line text-muted",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 text-2xs font-medium",
+        tone ? TONE_TEXT[tone] : "text-muted",
         className,
       )}
     >
       {children}
-    </span>
-  );
-}
-
-const MODE_COLOR: Record<Mode, string> = {
-  planning: "text-plan",
-  implement: "text-impl",
-  refinement: "text-refine",
-};
-
-const MODE_GLYPH: Record<Mode, string> = { planning: "P", implement: "I", refinement: "R" };
-
-export function ModeChip({ mode, compact }: { mode: Mode; compact?: boolean }) {
-  return (
-    <span
-      title={MODE_LABEL[mode]}
-      className={cx(
-        "inline-flex h-[calc(var(--ui-fs)+4px)] shrink-0 items-center gap-1 rounded-[3px] border border-current/30 px-1.5 text-2xs font-medium",
-        MODE_COLOR[mode],
-      )}
-    >
-      {compact ? MODE_GLYPH[mode] : MODE_LABEL[mode]}
     </span>
   );
 }
@@ -82,7 +57,7 @@ export function NeedsYou({ count, className }: { count: number; className?: stri
     <span
       title={`${count} waiting on you`}
       className={cx(
-        "inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] shrink-0 items-center justify-center rounded-full bg-andon px-1 font-mono text-2xs font-semibold text-andon-fg tabular-nums",
+        "inline-flex h-[calc(var(--ui-fs)+4px)] min-w-[calc(var(--ui-fs)+4px)] shrink-0 items-center justify-center rounded-[3px] bg-andon px-1 font-mono text-2xs font-semibold text-andon-fg tabular-nums",
         className,
       )}
     >

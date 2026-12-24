@@ -97,16 +97,16 @@ async function answerToolApproval(
   );
 }
 
-/** Resolves a plan approval on the live process, or reports false when it must be delivered by resume. */
-export function resolvePlan(rec: InteractionRecord, approve: boolean, feedback: string | undefined): boolean {
+/**
+ * Answers a plan on the live process: go ahead, or hold back with a message. False when the process is gone
+ * and the answer must be delivered by resume.
+ */
+export function resolvePlan(rec: InteractionRecord, holdBack: string | null): boolean {
   if (!rec.sessionId) return false;
   return supervisor.resolvePending(rec.sessionId, rec.id, (p) =>
-    approve
+    holdBack === null
       ? { behavior: "allow", updatedInput: p.input }
-      : {
-          behavior: "deny",
-          message: `The user wants changes to the plan before approving it:\n\n${feedback ?? ""}`,
-        },
+      : { behavior: "deny", message: holdBack },
   );
 }
 

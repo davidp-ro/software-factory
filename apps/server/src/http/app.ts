@@ -13,6 +13,7 @@ import {
   OpenBody,
   RequestReviewBody,
   SendMessageBody,
+  StartReviewBody,
   SwitchModeBody,
   UpdateChatBody,
   UpdateItemBody,
@@ -184,14 +185,17 @@ export function createApp() {
     return c.json(getReview(await addReview(workspaceId, pr)));
   });
   api.get("/reviews/:id", (c) => c.json(getReviewDetail(c.req.param("id"))));
-  api.post("/reviews/:id/start", (c) => c.json(startReview(c.req.param("id"))));
+  api.post("/reviews/:id/start", async (c) =>
+    c.json(startReview(c.req.param("id"), (await body(c, StartReviewBody)).superpowers)),
+  );
   api.post("/reviews/:id/messages", async (c) => {
     sendReviewMessage(c.req.param("id"), (await body(c, SendMessageBody)).text);
     return c.json({ ok: true });
   });
-  api.post("/reviews/:id/new-round", async (c) =>
-    c.json(newRound(c.req.param("id"), (await body(c, NewRoundBody)).fresh)),
-  );
+  api.post("/reviews/:id/new-round", async (c) => {
+    const { fresh, superpowers } = await body(c, NewRoundBody);
+    return c.json(newRound(c.req.param("id"), fresh, superpowers));
+  });
   api.post("/reviews/:id/stop", async (c) => {
     await stopReview(c.req.param("id"));
     return c.json({ ok: true });

@@ -1,4 +1,9 @@
-import { createSdkMcpServer, type SDKResultMessage, tool } from "@anthropic-ai/claude-agent-sdk";
+import {
+  createSdkMcpServer,
+  type HookCallback,
+  type SDKResultMessage,
+  tool,
+} from "@anthropic-ai/claude-agent-sdk";
 import type { CreateItemBody, Effort, InteractionResponse, Mode, PrepContext, Workspace } from "@sf/shared";
 import { z } from "zod";
 import { registerInteractionHandler, resolvePlan } from "../agents/interactions";
@@ -11,15 +16,16 @@ import {
 } from "../agents/linear-tools";
 import {
   buildContract,
-  IMPLEMENT_SWITCH,
+  discussKickoff,
   NO_PR_NUDGE,
   PLAN_APPROVED_BY_RESUME,
-  PLANNING_SWITCH,
+  PLAN_SAVED,
   PREP_SCHEMA,
   planningKickoff,
   prepPrompt,
   RESUME_AFTER_LIMIT,
   RESUME_AFTER_RESTART,
+  switchMessage,
 } from "../agents/prompts";
 import {
   agentEvents,
@@ -29,6 +35,7 @@ import {
   type SessionRow,
   supervisor,
 } from "../agents/supervisor";
+import { openingTitle, titleFor } from "../agents/title";
 import { voiceError } from "../agents/voice";
 import { db } from "../db";
 import { git, runScript } from "../exec";
@@ -39,9 +46,11 @@ import { parseLinearKey } from "../linear-key";
 import { notify, threadPath } from "../notify";
 import { ensureRefinementSession } from "../refinement/watcher";
 import {
+  appendEvent,
   BadRequest,
   cancelPendingInteractions,
   getItemRow,
+  getPrRow,
   getSettings,
   getWorkspace,
   type InteractionRecord,
@@ -50,17 +59,28 @@ import {
   notice,
   pendingInteractions,
   publishItem,
+  rowLabel,
   setInteractionStatus,
   updateItem,
   updatePr,
   userName,
 } from "../store";
-import { errorMessage, log, newId, now, truncate } from "../util";
+import { errorMessage, log, newId, now, parseJson, truncate } from "../util";
+import {
+  afterImplementTurn,
+  heldBack,
+  modeAfterPrOpened,
+  OPEN_PR_TOOL,
+  PR_DESCRIPTION_TOOL,
+  REQUEST_REVIEW_TOOL,
+  whenTurnedOn,
+} from "./advance";
 import { prDescriptionTool, withLinearFooter } from "./pr-description";
-import { REQUEST_REVIEW_TOOL, requestReviewPolicy, requestReviewTool } from "./reviewers";
+import { requestReviewPolicy, requestReviewTool } from "./reviewers";
 import {
   copyGlobs,
   createWorktree,
+  describedBranch,
   isSafeBranchName,
   removeWorktree,
   sanitizeBranch,
@@ -108,35 +128,61 @@ registerRole("build", {
     const item = sessionItem(session);
     const ws = item ? getWorkspace(item.workspace_id) : null;
     return {
-      systemPrompt: { type: "preset", preset: "claude_code", append: buildContract(userName()) },
-      allowedTools: [
-        "mcp__factory__open_pr",
-        "mcp__factory__update_pr_description",
-        ...(ws?.allowRules ?? []),
-      ],
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        append: buildContract(userName(), !!item?.linear_key),
+      },
+      allowedTools: [OPEN_PR_TOOL, PR_DESCRIPTION_TOOL, ...(ws?.allowRules ?? [])],
       mcpServers: { factory: buildTools(session) },
+      hooks: { PreToolUse: [{ hooks: [waitForUser(session)] }] },
     };
   },
-  policy: (session, toolName, input) =>
-    toolName === REQUEST_REVIEW_TOOL ? requestReviewPolicy(sessionItem(session), input) : null,
+  policy: (session, toolName, input) => {
+    const item = sessionItem(session);
+    if (toolName !== REQUEST_REVIEW_TOOL || !item || heldBack(item, toolName, input)) return null;
+    return requestReviewPolicy(item, input);
+  },
 });
 
+/** Turns what the item may not do by itself into an approval card. */
+const waitForUser =
+  (session: SessionRow): HookCallback =>
+  async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const item = sessionItem(session);
+    const reason = item && heldBack(item, input.tool_name, input.tool_input as Record<string, unknown>);
+    if (!reason) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "ask",
+        permissionDecisionReason: reason,
+      },
+    };
+  };
+
 function buildTools(session: SessionRow) {
+  const hasTicket = !!sessionItem(session)?.linear_key;
   return createSdkMcpServer({
     name: "factory",
     tools: [
       tool(
         "open_pr",
-        "Open the ready-for-review pull request for this ticket once the implementation is complete, verified, committed and pushed. Pushes the branch if needed.",
+        "Open the ready-for-review pull request for this work once the implementation is complete, verified, committed and pushed. Pushes the branch if needed.",
         {
           title: z
             .string()
             .min(5)
-            .describe("PR title, conventional for this repository; include the Linear key"),
+            .describe(
+              `PR title, conventional for this repository${hasTicket ? "; include the Linear key" : ""}`,
+            ),
           body: z
             .string()
             .min(20)
-            .describe("PR description in markdown: summary, notable decisions, testing, Linear key"),
+            .describe(
+              `PR description in markdown: summary, notable decisions, testing${hasTicket ? ", Linear key" : ""}`,
+            ),
         },
         async ({ title, body }) => {
           const item = sessionItem(session);
@@ -145,9 +191,7 @@ function buildTools(session: SessionRow) {
           if (voice) return { ...text(voice), isError: true };
           try {
             const pr = await openPr(item, title, body);
-            return text(
-              `Opened ${pr.url}. The factory now watches it for review feedback. Your work on this turn is done.`,
-            );
+            return text(`Opened ${pr.url}. Your work on this turn is done.`);
           } catch (err) {
             return { ...text(`Error: ${errorMessage(err)}`), isError: true };
           }
@@ -193,24 +237,73 @@ async function openPr(item: ItemRow, title: string, body: string) {
 
 export function createItem(body: CreateItemBody) {
   const ws = getWorkspace(body.workspaceId);
-  const key = parseLinearKey(body.linear);
-  if (!key) throw new BadRequest("That does not look like a Linear issue ID or URL.");
-  const dup = db
-    .prepare("SELECT id FROM items WHERE workspace_id = ? AND linear_key = ? AND archived_at IS NULL")
-    .get(ws.id, key) as { id: string } | undefined;
-  if (dup) throw new BadRequest(`${key} already has an active item.`);
+  const key = body.linear ? parseLinearKey(body.linear) : null;
+  if (body.linear && !key) throw new BadRequest("That does not look like a Linear issue ID or URL.");
+  const description = body.description?.trim() || null;
+  if (!key && !description) throw new BadRequest("Give a Linear issue or describe the work.");
+  if (key) {
+    const dup = db
+      .prepare("SELECT id FROM items WHERE workspace_id = ? AND linear_key = ? AND archived_at IS NULL")
+      .get(ws.id, key) as { id: string } | undefined;
+    if (dup) throw new BadRequest(`${key} already has an active item.`);
+  }
   const base = body.baseBranch?.trim() || ws.defaultBase;
   if (!isSafeBranchName(base)) throw new BadRequest(`Not a valid branch name: ${base}`);
   const id = newId();
-  const d = getSettings().defaults.planning;
+  const mode = body.startIn ?? (key ? "planning" : "discuss");
+  const d = getSettings().defaults[mode];
   const ts = now();
   db.prepare(
-    `INSERT INTO items (id, workspace_id, linear_key, linear_url, mode, status, base_branch, model, effort, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'planning', 'intake', ?, ?, ?, ?, ?)`,
-  ).run(id, ws.id, key, body.linear.startsWith("http") ? body.linear : null, base, d.model, d.effort, ts, ts);
+    `INSERT INTO items (id, workspace_id, linear_key, linear_url, title, description, mode, status, auto_advance, base_branch, model, effort, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    ws.id,
+    key,
+    key && body.linear?.startsWith("http") ? body.linear : null,
+    key ? null : openingTitle(description!),
+    description,
+    mode,
+    key ? "intake" : "provisioning",
+    (body.autoAdvance ?? !!key) ? 1 : 0,
+    base,
+    d.model,
+    d.effort,
+    ts,
+    ts,
+  );
+  if (description) appendEvent(itemThread(id), null, "user_text", { text: description, source: "user" });
   publishItem(id);
-  startPrep(id);
+  if (key) startPrep(id);
+  else void startDescribed(id, description!);
   return id;
+}
+
+/** Work without a ticket needs no intake: a title for the branch, then the worktree. */
+async function startDescribed(itemId: string, description: string) {
+  const title = await titleFor(description);
+  if (getItemRow(itemId).archived_at) return;
+  updateItem(itemId, { title });
+  await provision(itemId);
+}
+
+/** Moves the ticket along in Linear, for items that have one. */
+function syncLinear(item: ItemRow, target: "started" | "review") {
+  if (item.linear_key) enqueueJob("linear_status", { itemId: item.id, target });
+}
+
+/** Gives the item its stage's default model and effort, unless the user picked them. */
+async function useStageAgent(itemId: string, mode: Mode) {
+  const item = getItemRow(itemId);
+  const d = getSettings().defaults[mode];
+  if (item.agent_by_hand) return;
+  updateItem(itemId, { model: d.model, effort: d.effort });
+  // Build and refinement run in separate sessions, so either can still have an earlier stage's.
+  const sid = mode === "refinement" ? item.refinement_session_id : item.session_id;
+  if (!sid) return;
+  const session = getSessionRow(sid);
+  if (session.model !== d.model) await supervisor.setModel(sid, d.model);
+  if (session.effort !== d.effort) await supervisor.setEffort(sid, d.effort);
 }
 
 function startPrep(itemId: string) {
@@ -227,7 +320,7 @@ function startPrep(itemId: string) {
     effort: d.effort,
     permissionMode: "dontAsk",
   });
-  supervisor.send(session.id, prepPrompt(item.linear_url ?? item.linear_key), { source: "factory" });
+  supervisor.send(session.id, prepPrompt(item.linear_url ?? item.linear_key!), { source: "factory" });
 }
 
 function linearWasRead(sessionId: string): boolean {
@@ -257,7 +350,7 @@ async function onPrepDone(session: SessionRow, result: SDKResultMessage) {
         : "The Linear MCP server did not return the issue. Check that the issue exists and the Linear plugin is connected, then retry.";
     updateItem(item.id, { status: "intake_failed", status_reason: reason });
     notice(itemThread(item.id), "error", reason);
-    notify(`${item.linear_key}: intake failed`, reason, threadPath(itemThread(item.id)));
+    notify(`${rowLabel(item)}: intake failed`, reason, threadPath(itemThread(item.id)));
     return;
   }
   updateItem(item.id, {
@@ -270,16 +363,19 @@ async function onPrepDone(session: SessionRow, result: SDKResultMessage) {
 
 // ---------- provisioning ----------
 
+function branchFor(item: ItemRow): string {
+  if (!item.linear_key) return describedBranch(item.title ?? "", item.id);
+  const prep = parseJson<PrepContext | null>(item.prep_json, null);
+  return sanitizeBranch(
+    prep?.branchName || `${item.linear_key.toLowerCase()}-${slugify(prep?.title ?? item.title ?? "work")}`,
+  );
+}
+
 async function provision(itemId: string) {
   const item = getItemRow(itemId);
   const ws = getWorkspace(item.workspace_id);
   const thread = itemThread(itemId);
-  const prep = item.prep_json ? (JSON.parse(item.prep_json) as PrepContext) : null;
-  const branch =
-    item.branch ??
-    sanitizeBranch(
-      prep?.branchName || `${item.linear_key.toLowerCase()}-${slugify(prep?.title ?? item.title ?? "work")}`,
-    );
+  const branch = item.branch ?? branchFor(item);
   updateItem(itemId, { status: "provisioning", status_reason: null, branch });
   try {
     const { path, adopted } = await createWorktree(ws, branch, item.base_branch);
@@ -298,14 +394,14 @@ async function provision(itemId: string) {
     const msg = errorMessage(err);
     updateItem(itemId, { status: "setup_failed", status_reason: msg.split("\n")[0] ?? msg });
     notice(thread, "error", "Worktree setup failed", msg);
-    notify(`${item.linear_key}: setup failed`, msg.slice(0, 200), threadPath(thread));
+    notify(`${rowLabel(item)}: setup failed`, msg.slice(0, 200), threadPath(thread));
     return;
   }
-  enqueueJob("linear_status", { itemId, target: "started" });
-  startPlanning(itemId);
+  startAgent(itemId);
 }
 
-function startPlanning(itemId: string) {
+/** Starts the build session in the item's stage: Discuss or Planning. */
+function startAgent(itemId: string) {
   const item = getItemRow(itemId);
   const ws = getWorkspace(item.workspace_id);
   const session = createSession({
@@ -315,15 +411,15 @@ function startPlanning(itemId: string) {
     cwd: item.worktree_path!,
     model: item.model,
     effort: item.effort,
-    permissionMode: "plan",
+    permissionMode: item.mode === "discuss" ? "auto" : "plan",
   });
-  updateItem(itemId, { session_id: session.id, mode: "planning", status: "running", status_reason: null });
-  const prep = item.prep_json ? (JSON.parse(item.prep_json) as PrepContext) : null;
-  supervisor.send(
-    session.id,
-    planningKickoff({ prep, linearKey: item.linear_key, branch: item.branch!, base: item.base_branch, ws }),
-    { source: "factory" },
-  );
+  updateItem(itemId, { session_id: session.id, status: "running", status_reason: null });
+  // Only looking into a ticket does not start it.
+  if (item.mode !== "discuss") syncLinear(item, "started");
+  const work = { item, prep: parseJson<PrepContext | null>(item.prep_json, null), ws };
+  supervisor.send(session.id, item.mode === "discuss" ? discussKickoff(work) : planningKickoff(work), {
+    source: "factory",
+  });
 }
 
 // ---------- plan approval ----------
@@ -342,9 +438,10 @@ registerInteractionHandler("plan_approval", async (rec: InteractionRecord, respo
       status_reason: null,
       nudged: 0,
     });
-    // Switch to auto before allowing, so the rest of this turn already runs in Implement.
+    // Switch before allowing, so the rest of this turn already runs in Implement.
+    await useStageAgent(itemId, "implement");
     await supervisor.setPermissionMode(rec.sessionId, "auto");
-    if (resolvePlan(rec, true, undefined)) {
+    if (resolvePlan(rec, null)) {
       setInteractionStatus(rec.id, "delivered", response);
     } else {
       setInteractionStatus(rec.id, "answered", response);
@@ -353,14 +450,22 @@ registerInteractionHandler("plan_approval", async (rec: InteractionRecord, respo
     }
     return;
   }
-  const feedback = response.feedback?.trim() || "Please revise the plan.";
-  if (resolvePlan(rec, false, feedback)) {
+  if (response.decision === "approve_only") {
+    updateItem(itemId, { plan_md: plan, plan_approved_at: now() });
+    // Without a live process there is no turn to end, and nothing for the agent to do yet.
+    if (!resolvePlan(rec, PLAN_SAVED)) updateItem(itemId, { status: "idle", status_reason: null });
+    setInteractionStatus(rec.id, "delivered", response);
+    return;
+  }
+  updateItem(itemId, { plan_approved_at: null });
+  const feedback = `The user wants changes to the plan before approving it:\n\n${
+    response.feedback?.trim() || "Please revise the plan."
+  }`;
+  if (resolvePlan(rec, feedback)) {
     setInteractionStatus(rec.id, "delivered", response);
   } else {
     setInteractionStatus(rec.id, "answered", response);
-    supervisor.send(rec.sessionId, `The user wants changes to the plan before approving it:\n\n${feedback}`, {
-      source: "factory",
-    });
+    supervisor.send(rec.sessionId, feedback, { source: "factory" });
     setInteractionStatus(rec.id, "delivered");
   }
 });
@@ -372,7 +477,11 @@ export async function onPrOpened(itemId: string, number: number) {
   const ws = getWorkspace(item.workspace_id);
   const repo = { owner: ws.ghOwner, name: ws.ghRepo };
   const pr = await getPr(repo, number);
-  if (pr.isDraft) await markReady(repo, number);
+  const nextMode = modeAfterPrOpened(item);
+  const moves = nextMode === "refinement";
+  // A draft the user opened stays one until the item moves on to its review.
+  if (pr.isDraft && moves) await markReady(repo, number);
+  const isDraft = pr.isDraft && !moves ? 1 : 0;
   const existing = db
     .prepare("SELECT id FROM prs WHERE workspace_id = ? AND number = ? AND role = 'item'")
     .get(ws.id, number) as { id: string } | undefined;
@@ -381,7 +490,7 @@ export async function onPrOpened(itemId: string, number: number) {
   if (!existing) {
     db.prepare(
       `INSERT INTO prs (id, workspace_id, role, node_id, number, url, title, author, source, head_ref, head_sha, base_ref, state, is_draft, last_activity_at, next_poll_at, created_at, updated_at)
-       VALUES (?, ?, 'item', ?, ?, ?, ?, ?, 'item', ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+       VALUES (?, ?, 'item', ?, ?, ?, ?, ?, 'item', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       prId,
       ws.id,
@@ -394,6 +503,7 @@ export async function onPrOpened(itemId: string, number: number) {
       pr.headRefOid,
       pr.baseRefName,
       pr.state,
+      isDraft,
       ts,
       ts,
       ts,
@@ -403,23 +513,29 @@ export async function onPrOpened(itemId: string, number: number) {
     updatePr(prId, {
       state: pr.state,
       head_sha: pr.headRefOid,
-      is_draft: 0,
+      is_draft: isDraft,
       title: pr.title,
       next_poll_at: ts,
     });
   }
-  const wasRefining = item.mode === "refinement";
-  updateItem(itemId, {
-    pr_id: prId,
-    mode: "refinement",
-    status: "watching",
-    status_reason: null,
-    queued_mode: null,
-  });
-  if (!wasRefining) {
-    notice(itemThread(itemId), "info", `PR opened: ${pr.url}. Now watching it for feedback.`);
-    notify(`${item.linear_key}: PR opened`, pr.title, threadPath(itemThread(itemId)));
-    enqueueJob("linear_status", { itemId, target: "review" });
+  const isNews = moves ? item.mode !== "refinement" : item.pr_id !== prId;
+  if (moves) {
+    updateItem(itemId, {
+      pr_id: prId,
+      mode: nextMode,
+      status: "watching",
+      status_reason: null,
+      queued_mode: null,
+    });
+    await useStageAgent(itemId, nextMode);
+  } else updateItem(itemId, { pr_id: prId });
+  if (isNews) {
+    const next = moves
+      ? "Now watching it for feedback."
+      : "Its feedback is collected and handled once you switch to Refinement.";
+    notice(itemThread(itemId), "info", `PR opened: ${pr.url}. ${next}`);
+    notify(`${rowLabel(item)}: PR opened`, pr.title, threadPath(itemThread(itemId)));
+    syncLinear(item, "review");
   }
   return { url: pr.url, number };
 }
@@ -458,6 +574,18 @@ function statusAfterTurn(
   return { status: "idle", reason: null };
 }
 
+const TURN_FINISHED: Record<Mode, string> = {
+  discuss: "reply ready",
+  planning: "planning turn finished",
+  implement: "implementation turn finished",
+  refinement: "refinement turn finished",
+};
+
+function askForPr(itemId: string, sessionId: string) {
+  updateItem(itemId, { status: "running", status_reason: null, nudged: 1 });
+  supervisor.send(sessionId, NO_PR_NUDGE, { source: "factory", background: true });
+}
+
 async function onBuildTurnEnd(session: SessionRow, result: SDKResultMessage) {
   const item = sessionItem(session);
   if (!item || item.session_id !== session.id || item.archived_at) return;
@@ -471,26 +599,32 @@ async function onBuildTurnEnd(session: SessionRow, result: SDKResultMessage) {
   }
 
   let { status, reason } = statusAfterTurn(item, result);
-  if (item.mode === "implement" && status === "idle") {
+  if (item.mode !== "planning" && status === "idle") {
     const found = await checkForPr(item).catch((e) => {
       log.warn("PR check failed", errorMessage(e));
       return false;
     });
-    if (found) return;
-    if (!item.nudged) {
-      updateItem(item.id, { nudged: 1 });
-      supervisor.send(session.id, NO_PR_NUDGE, { source: "factory", background: true });
+    if (getItemRow(item.id).mode === "refinement") return;
+    const next = found || item.mode !== "implement" ? "stop" : afterImplementTurn(item);
+    if (next === "nudge") {
+      askForPr(item.id, session.id);
       return;
     }
-    status = "waiting_user";
-    reason = "The implementation turn ended without a PR";
+    if (next === "ask_user") {
+      status = "waiting_user";
+      reason = "The implementation turn ended without a PR";
+    }
   }
   updateItem(item.id, { status, status_reason: reason });
   const thread = itemThread(item.id);
-  if (status === "error") notify(`${item.linear_key}: agent error`, reason ?? "", threadPath(thread));
-  if (status === "waiting_user" && reason) notify(`${item.linear_key} needs you`, reason, threadPath(thread));
-  if (status === "idle" && item.mode === "planning")
-    notify(`${item.linear_key}: planning turn finished`, item.title ?? "", threadPath(thread));
+  if (status === "error") notify(`${rowLabel(item)}: agent error`, reason ?? "", threadPath(thread));
+  if (status === "waiting_user" && reason) notify(`${rowLabel(item)} needs you`, reason, threadPath(thread));
+  if (status === "idle")
+    notify(
+      `${rowLabel(item)}: ${TURN_FINISHED[item.mode]}`,
+      (item.linear_key && item.title) || "",
+      threadPath(thread),
+    );
 }
 
 agentEvents.on("turn_end", (session, result) => {
@@ -518,10 +652,10 @@ agentEvents.on("interaction", (thread, kind, summary) => {
   const item = getItemRow(itemId);
   const title =
     kind === "plan_approval"
-      ? `${item.linear_key}: plan ready`
+      ? `${rowLabel(item)}: plan ready`
       : kind === "question"
-        ? `${item.linear_key} has a question`
-        : `${item.linear_key} needs approval`;
+        ? `${rowLabel(item)} has a question`
+        : `${rowLabel(item)} needs approval`;
   notify(title, summary, threadPath(thread));
 });
 
@@ -556,6 +690,19 @@ export async function sendItemMessage(itemId: string, textBody: string) {
   updateItem(itemId, { status: "running", status_reason: null });
 }
 
+/** Refinement is about a PR in review, so a draft stops being one. */
+async function readyForReview(prId: string, thread: ReturnType<typeof itemThread>) {
+  const pr = getPrRow(prId);
+  if (!pr.is_draft || pr.state !== "OPEN") return;
+  const ws = getWorkspace(pr.workspace_id);
+  try {
+    await markReady({ owner: ws.ghOwner, name: ws.ghRepo }, pr.number);
+    updatePr(prId, { is_draft: 0 });
+  } catch (err) {
+    notice(thread, "warn", "The PR is still a draft: GitHub did not mark it ready", errorMessage(err));
+  }
+}
+
 export async function switchMode(itemId: string, mode: Mode, when: "now" | "after_turn") {
   const item = getItemRow(itemId);
   if (item.mode === mode && !item.queued_mode) return;
@@ -570,7 +717,9 @@ export async function switchMode(itemId: string, mode: Mode, when: "now" | "afte
   if (sid && supervisor.isRunning(sid)) await supervisor.stop(sid);
   cancelPendingInteractions(itemThread(itemId));
   const thread = itemThread(itemId);
+  await useStageAgent(itemId, mode);
   if (mode === "refinement") {
+    await readyForReview(item.pr_id!, thread);
     updateItem(itemId, { mode, status: "watching", status_reason: null, queued_mode: null });
     notice(thread, "info", "Switched to Refinement. Watching the PR for feedback.");
     pollItemPrSoon(item.pr_id!);
@@ -578,8 +727,17 @@ export async function switchMode(itemId: string, mode: Mode, when: "now" | "afte
   }
   const buildSid = item.session_id!;
   await supervisor.setPermissionMode(buildSid, mode === "planning" ? "plan" : "auto");
-  updateItem(itemId, { mode, status: "running", status_reason: null, queued_mode: null, nudged: 0 });
-  supervisor.send(buildSid, mode === "planning" ? PLANNING_SWITCH : IMPLEMENT_SWITCH, { source: "factory" });
+  updateItem(itemId, {
+    mode,
+    status: "running",
+    status_reason: null,
+    queued_mode: null,
+    nudged: 0,
+    // Going back to Planning reopens the plan.
+    ...(mode === "planning" ? { plan_approved_at: null } : {}),
+  });
+  if (item.mode === "discuss") syncLinear(item, "started");
+  supervisor.send(buildSid, switchMessage(mode, item), { source: "factory" });
 }
 
 export async function stopItem(itemId: string) {
@@ -598,8 +756,8 @@ export async function retryItem(itemId: string) {
     default: {
       const sid = currentSessionId(item);
       if (!sid) {
-        if (!item.worktree_path) return startPrep(itemId);
-        return startPlanning(itemId);
+        if (item.worktree_path) return startAgent(itemId);
+        return item.linear_key ? startPrep(itemId) : provision(itemId);
       }
       updateItem(itemId, { status: "running", status_reason: null });
       supervisor.send(sid, "Continue where you left off.", { source: "factory" });
@@ -607,17 +765,27 @@ export async function retryItem(itemId: string) {
   }
 }
 
-export async function updateItemSettings(itemId: string, patch: { model?: string; effort?: Effort }) {
+export async function updateItemSettings(
+  itemId: string,
+  patch: { model?: string; effort?: Effort; autoAdvance?: boolean },
+) {
   const item = getItemRow(itemId);
   updateItem(itemId, {
     ...(patch.model ? { model: patch.model } : {}),
     ...(patch.effort ? { effort: patch.effort } : {}),
+    ...(patch.model || patch.effort ? { agent_by_hand: 1 } : {}),
+    ...(patch.autoAdvance === undefined ? {} : { auto_advance: patch.autoAdvance ? 1 : 0 }),
   });
   for (const sid of [item.session_id, item.refinement_session_id]) {
     if (!sid) continue;
     if (patch.model) await supervisor.setModel(sid, patch.model);
     if (patch.effort) await supervisor.setEffort(sid, patch.effort);
   }
+  if (!patch.autoAdvance || item.auto_advance) return;
+  const next = whenTurnedOn(getItemRow(itemId));
+  if (next === "nudge") {
+    if (item.session_id) askForPr(itemId, item.session_id);
+  } else if (next) await switchMode(itemId, next, "now");
 }
 
 export async function archiveItem(itemId: string) {
@@ -632,7 +800,7 @@ export async function cleanupWorktree(itemId: string) {
   const item = getItemRow(itemId);
   if (!item.worktree_path) return;
   const ws: Workspace = getWorkspace(item.workspace_id);
-  const kept = await removeWorktree(ws, item.worktree_path, item.branch);
+  const kept = await removeWorktree(ws, item.worktree_path, item.branch, item.base_branch);
   if (kept) notice(itemThread(itemId), "warn", `Kept the worktree: ${kept}`, item.worktree_path);
   else {
     db.prepare("UPDATE items SET worktree_path = NULL WHERE id = ?").run(itemId);
@@ -643,7 +811,7 @@ export async function cleanupWorktree(itemId: string) {
 
 registerJob("worktree_cleanup", ({ itemId }: { itemId: string }) => cleanupWorktree(itemId));
 
-/** After a daemon restart: autonomous work resumes on its own, planning waits for the user. */
+/** After a daemon restart: autonomous work resumes on its own, discussion and planning wait for the user. */
 export function recoverItems(interrupted: SessionRow[]) {
   for (const s of interrupted) {
     const item = sessionItem(s);

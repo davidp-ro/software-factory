@@ -8,15 +8,16 @@ import {
   type SDKResultMessage,
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  DraftComment,
-  Finding,
-  InteractionResponse,
-  ReviewDetail,
-  ReviewDraft,
-  ReviewEvent,
-  ReviewPostRequest,
-  ReviewRound,
+import {
+  type DraftComment,
+  type Finding,
+  findingsHeading,
+  type InteractionResponse,
+  type ReviewDetail,
+  type ReviewDraft,
+  type ReviewEvent,
+  type ReviewPostRequest,
+  type ReviewRound,
 } from "@sf/shared";
 import { z } from "zod";
 import { registerInteractionHandler } from "../agents/interactions";
@@ -65,7 +66,8 @@ import {
 import { errorMessage, log, newId, now, truncate } from "../util";
 import { annotateFiles, buildDiffIndex, permalink, resolveAnchor, type Side } from "./diff-index";
 import { formatDiscussion } from "./discussion";
-import { type ReviewRoots, reviewPolicy } from "./policy";
+import { READ_ONLY_SHELL_ENV, type ReviewRoots, reviewPolicy } from "./policy";
+import { findReviewSkill, REVIEW_SKILL, type ReviewSkill, superpowersKickoff } from "./superpowers";
 
 const ACTIVE: ReviewRound["status"][] = ["preparing", "reviewing", "posting"];
 
@@ -87,9 +89,14 @@ function currentRound(prId: string): ReviewRound {
   return round;
 }
 
-const rootsOf = (session: SessionRow): ReviewRoots => ({
+/** The review skill when the session's current round uses it. */
+function skillOf(session: SessionRow): ReviewSkill | null {
+  return latestRound(prIdOf(session))?.method === "superpowers" ? findReviewSkill() : null;
+}
+
+const rootsOf = (session: SessionRow, skill = skillOf(session)): ReviewRoots => ({
   cwd: session.cwd,
-  extra: [contextDir(prIdOf(session))],
+  extra: [contextDir(prIdOf(session)), ...(skill ? [skill.dir] : [])],
 });
 
 function readOnlyHook(roots: ReviewRoots): HookCallback {
@@ -108,7 +115,7 @@ function readOnlyHook(roots: ReviewRoots): HookCallback {
 }
 
 /** OS-level containment beneath the policy: no writes, no reads outside the checkout, no network. */
-function reviewSandbox(session: SessionRow): Options["sandbox"] {
+function reviewSandbox(session: SessionRow, skill: ReviewSkill | null): Options["sandbox"] {
   const repoPath = getWorkspace(getPrRow(prIdOf(session)).workspace_id).repoPath;
   return {
     enabled: true,
@@ -116,26 +123,39 @@ function reviewSandbox(session: SessionRow): Options["sandbox"] {
     allowUnsandboxedCommands: false,
     filesystem: {
       denyWrite: [session.cwd, contextDir(prIdOf(session))],
-      allowRead: [join(repoPath, ".git"), join(homedir(), ".gitconfig")],
+      allowRead: [join(repoPath, ".git"), join(homedir(), ".gitconfig"), ...(skill ? [skill.dir] : [])],
     },
     network: { allowedDomains: [] },
   };
 }
 
 registerRole("review", {
-  options: (session) => ({
-    systemPrompt: { type: "preset", preset: "claude_code", append: reviewContract(userName()) },
-    // The checkout is the PR author's code: never load its project settings, hooks, MCP servers or skills.
-    settingSources: ["user"],
-    mcpServers: { factory: reviewTools(session) },
-    allowedTools: ["mcp__factory__report_findings", "mcp__factory__propose_review"],
-    disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit"],
-    additionalDirectories: [contextDir(prIdOf(session))],
-    sandbox: reviewSandbox(session),
-    settings: { permissions: { blockReadsOutsideWorkingDirectories: true } },
-    // Permission rules from the user's own settings could auto-allow commands; hooks run before them.
-    hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session))] }] },
-  }),
+  options: (session) => {
+    const skill = skillOf(session);
+    return {
+      systemPrompt: { type: "preset", preset: "claude_code", append: reviewContract(userName()) },
+      // The checkout is the PR author's code: never load its project settings, hooks, MCP servers or skills.
+      settingSources: ["user"],
+      mcpServers: { factory: reviewTools(session) },
+      allowedTools: ["mcp__factory__report_findings", "mcp__factory__propose_review"],
+      // ReportFindings is Claude Code's own; findings have to go through the factory's tool.
+      disallowedTools: ["Edit", "Write", "MultiEdit", "NotebookEdit", "ReportFindings"],
+      // A subagent in the background would end the turn before its review is in.
+      env: { ...READ_ONLY_SHELL_ENV, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+      additionalDirectories: [contextDir(prIdOf(session))],
+      sandbox: reviewSandbox(session, skill),
+      settings: {
+        ...(skill ? { enabledPlugins: { [skill.plugin]: true } } : {}),
+        permissions: {
+          blockReadsOutsideWorkingDirectories: true,
+          ...(skill ? { blockReadsExemptPaths: [skill.dir] } : {}),
+        },
+      },
+      ...(skill ? { skills: [REVIEW_SKILL] } : {}),
+      // Permission rules from the user's own settings could auto-allow commands; hooks run before them.
+      hooks: { PreToolUse: [{ hooks: [readOnlyHook(rootsOf(session, skill))] }] },
+    };
+  },
   policy: (session, toolName, input) => reviewPolicy(toolName, input, rootsOf(session)),
 });
 
@@ -161,6 +181,12 @@ const FindingInput = z.object({
   suggestion: z.string().nullable().describe("Replacement code for a GitHub suggestion, or null"),
 });
 
+const FindingsInput = z.object({
+  summary: z.string().describe("2-5 sentences: what the PR does and your overall assessment"),
+  suggestedVerdict: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
+  findings: z.array(FindingInput),
+});
+
 const CommentInput = z.object({
   path: z.string(),
   side: z.enum(["LEFT", "RIGHT"]),
@@ -174,67 +200,68 @@ const CommentInput = z.object({
   findingOrdinal: z.number().int().nullable().describe("The finding number this comment comes from, or null"),
 });
 
+/** Stores what the current round found and returns what the agent is told. */
+export function recordFindings(
+  prId: string,
+  { summary, suggestedVerdict, findings }: z.infer<typeof FindingsInput>,
+): string {
+  const round = currentRound(prId);
+  const prior = db
+    .prepare(
+      `SELECT COALESCE(MAX(f.ordinal), 0) AS n FROM findings f JOIN review_rounds r ON r.id = f.round_id WHERE r.pr_id = ? AND r.id != ?`,
+    )
+    .get(prId, round.id) as { n: number };
+  tx(() => {
+    db.prepare("DELETE FROM findings WHERE round_id = ?").run(round.id);
+    findings.forEach((f, i) => {
+      db.prepare(
+        `INSERT INTO findings (id, round_id, ordinal, severity, title, body, path, side, start_line, line, quoted_code, suggestion, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        newId(),
+        round.id,
+        prior.n + i + 1,
+        f.severity,
+        f.title,
+        f.body,
+        f.path,
+        f.side,
+        f.startLine,
+        f.line,
+        f.quotedCode,
+        f.suggestion,
+        now(),
+      );
+    });
+  });
+  const pr = getPrRow(prId);
+  updatePr(prId, { last_reviewed_sha: round.headSha });
+  updateRound(round.id, {
+    status: "findings_ready",
+    summary,
+    suggested_verdict: suggestedVerdict,
+    error: null,
+  });
+  notify(
+    `Review ready: #${pr.number}`,
+    `${findings.length} finding(s), suggested ${suggestedVerdict.toLowerCase().replace("_", " ")}`,
+    threadPath(reviewThread(prId)),
+  );
+  const numbered = findings.map((f, i) => `#${prior.n + i + 1} ${f.title}`).join("\n");
+  return `${findingsHeading(round.id)}\n${numbered || "No findings."}\n\nRefer to them by these numbers. The user sees the summary and every finding in full right here, so do not repeat them. Stop now and wait for the user.`;
+}
+
 function reviewTools(session: SessionRow) {
   const prId = prIdOf(session);
   return createSdkMcpServer({
     name: "factory",
+    alwaysLoad: true,
     tools: [
       tool(
         "report_findings",
         "Record the findings of this review round for the user. Call once when the review is complete, then stop.",
-        {
-          summary: z.string().describe("2-5 sentences: what the PR does and your overall assessment"),
-          suggestedVerdict: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
-          findings: z.array(FindingInput),
-        },
-        async ({ summary, suggestedVerdict, findings }) => {
-          const round = currentRound(prId);
-          const prior = db
-            .prepare(
-              `SELECT COALESCE(MAX(f.ordinal), 0) AS n FROM findings f JOIN review_rounds r ON r.id = f.round_id WHERE r.pr_id = ? AND r.id != ?`,
-            )
-            .get(prId, round.id) as { n: number };
-          tx(() => {
-            db.prepare("DELETE FROM findings WHERE round_id = ?").run(round.id);
-            findings.forEach((f, i) => {
-              db.prepare(
-                `INSERT INTO findings (id, round_id, ordinal, severity, title, body, path, side, start_line, line, quoted_code, suggestion, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              ).run(
-                newId(),
-                round.id,
-                prior.n + i + 1,
-                f.severity,
-                f.title,
-                f.body,
-                f.path,
-                f.side,
-                f.startLine,
-                f.line,
-                f.quotedCode,
-                f.suggestion,
-                now(),
-              );
-            });
-          });
-          const pr = getPrRow(prId);
-          updatePr(prId, { last_reviewed_sha: round.headSha });
-          updateRound(round.id, {
-            status: "findings_ready",
-            summary,
-            suggested_verdict: suggestedVerdict,
-            error: null,
-          });
-          notify(
-            `Review ready: #${pr.number}`,
-            `${findings.length} finding(s), suggested ${suggestedVerdict.toLowerCase().replace("_", " ")}`,
-            threadPath(reviewThread(prId)),
-          );
-          const numbered = findings.map((f, i) => `#${prior.n + i + 1} ${f.title}`).join("\n");
-          return text(
-            `Recorded ${findings.length} findings:\n${numbered}\n\nRefer to them by these numbers. Stop now and wait for the user.`,
-          );
-        },
+        FindingsInput.shape,
+        async (report) => text(recordFindings(prId, report)),
       ),
       tool(
         "propose_review",
@@ -441,7 +468,26 @@ async function postReview(rec: InteractionRecord, req: ReviewPostRequest, round:
 
 // ---------- rounds ----------
 
-async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound["kind"]) {
+/** The commit the PR branched from, or null when git cannot tell (for example a deleted base branch). */
+async function mergeBase(repoPath: string, base: string, head: string): Promise<string | null> {
+  // A fetch that fails, for example because another review holds the lock, leaves the base from the last one.
+  await git(repoPath, ["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], {
+    timeoutMs: 300_000,
+  }).catch((err) => log.warn(`could not fetch ${base}`, errorMessage(err)));
+  try {
+    return (await git(repoPath, ["merge-base", `refs/remotes/origin/${base}`, head])) || null;
+  } catch (err) {
+    log.warn(`no merge base with ${base}`, errorMessage(err));
+    return null;
+  }
+}
+
+async function prepareRound(
+  prId: string,
+  round: ReviewRound,
+  kind: ReviewRound["kind"],
+  previous: ReviewRound | null,
+) {
   const pr = getPrRow(prId);
   const ws = getWorkspace(pr.workspace_id);
   const repo = { owner: ws.ghOwner, name: ws.ghRepo };
@@ -486,7 +532,20 @@ async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound[
         permissionMode: "default",
       }).id;
       updatePr(prId, { review_session_id: sessionId });
+    } else if (previous && previous.method !== round.method) {
+      // Plugins and sandbox paths are fixed when the process starts; it resumes with this round's.
+      supervisor.close(sessionId);
     }
+    const skill = round.method === "superpowers" ? findReviewSkill() : null;
+    const method = skill
+      ? superpowersKickoff({
+          skillDir: skill.dir,
+          base: incremental ? baseSha : await mergeBase(ws.repoPath, details.baseRefName, wt.sha),
+          head: wt.sha,
+          diffPath: diffPath(prId, round.roundNo),
+          discussionPath: discussionPath(prId, round.roundNo),
+        })
+      : "";
     updateRound(round.id, {
       status: "reviewing",
       session_id: sessionId,
@@ -495,7 +554,7 @@ async function prepareRound(prId: string, round: ReviewRound, kind: ReviewRound[
     });
     supervisor.send(
       sessionId,
-      kickoff({ pr, details, round: { ...round, headSha: wt.sha }, kind, incremental }),
+      kickoff({ pr, details, round: { ...round, headSha: wt.sha }, kind, incremental, method }),
       { source: "factory" },
     );
   } catch (err) {
@@ -530,6 +589,8 @@ function kickoff(ctx: {
   round: ReviewRound;
   kind: ReviewRound["kind"];
   incremental: string;
+  /** Instructions for reviewing with superpowers, or empty. */
+  method: string;
 }): string {
   const { pr, details, round } = ctx;
   const head = `PR ${pr.url}: "${details.title}" by @${details.author.login}
@@ -542,7 +603,7 @@ ${truncate(details.body?.trim() || "(empty)", 8000)}
 Read ${diffPath(pr.id, round.roundNo)} first. Inline comments must use its labels (R<n> = RIGHT side, L<n> = LEFT side).
 
 ## Discussion
-Reviews, review threads and comments so far are in ${discussionPath(pr.id, round.roundNo)}. You have no GitHub or network access; everything you need is in the checkout and these files.`;
+Reviews, review threads and comments so far are in ${discussionPath(pr.id, round.roundNo)}. You have no GitHub or network access; everything you need is in the checkout and these files.${ctx.method ? `\n\n${ctx.method}` : ""}`;
 
   if (ctx.kind !== "incremental") {
     return `Review this pull request.\n\n${head}\n\nWhen you are done, call report_findings.`;
@@ -560,7 +621,7 @@ Check the discussion file for the author's replies to earlier comments.
 Focus on what changed and whether earlier findings were addressed. Do not repeat findings that were already posted unless they are still unaddressed (say so). Then call report_findings with this round's findings only.`;
 }
 
-function startRound(prId: string, kind: ReviewRound["kind"]): ReviewRound {
+function startRound(prId: string, kind: ReviewRound["kind"], superpowers?: boolean): ReviewRound {
   const pr = getPrRow(prId);
   if (pr.role !== "review") throw new BadRequest("Not a review PR.");
   const latest = latestRound(prId);
@@ -574,28 +635,32 @@ function startRound(prId: string, kind: ReviewRound["kind"]): ReviewRound {
   }
   const id = newId();
   const roundNo = (latest?.roundNo ?? 0) + 1;
+  const wanted = superpowers ?? getSettings().superpowersReviews;
+  const method: ReviewRound["method"] = wanted && findReviewSkill() ? "superpowers" : "standard";
   db.prepare(
-    "INSERT INTO review_rounds (id, pr_id, round_no, kind, status, created_at) VALUES (?, ?, ?, ?, 'preparing', ?)",
-  ).run(id, prId, roundNo, kind, now());
+    "INSERT INTO review_rounds (id, pr_id, round_no, kind, method, status, created_at) VALUES (?, ?, ?, ?, ?, 'preparing', ?)",
+  ).run(id, prId, roundNo, kind, method, now());
+  if (wanted && method === "standard")
+    notice(thread, "warn", "The superpowers plugin is not installed, so this is a standard review.");
   publishReview(prId);
   const round = getRound(id);
-  void prepareRound(prId, round, kind);
+  void prepareRound(prId, round, kind, latest);
   return round;
 }
 
 /** The "Start review" button. Retries a failed first round. */
-export function startReview(prId: string): ReviewRound {
+export function startReview(prId: string, superpowers?: boolean): ReviewRound {
   const latest = latestRound(prId);
-  if (!latest) return startRound(prId, "initial");
+  if (!latest) return startRound(prId, "initial", superpowers);
   if (["failed", "interrupted", "cancelled"].includes(latest.status))
-    return startRound(prId, latest.kind === "incremental" ? "incremental" : latest.kind);
+    return startRound(prId, latest.kind, superpowers ?? latest.method === "superpowers");
   throw new BadRequest("This PR already has a review. Use New round.");
 }
 
-export function newRound(prId: string, fresh: boolean): ReviewRound {
+export function newRound(prId: string, fresh: boolean, superpowers?: boolean): ReviewRound {
   const pr = getPrRow(prId);
   const kind = fresh || !pr.review_session_id ? (latestRound(prId) ? "fresh" : "initial") : "incremental";
-  return startRound(prId, kind);
+  return startRound(prId, kind, superpowers);
 }
 
 export function sendReviewMessage(prId: string, text: string) {

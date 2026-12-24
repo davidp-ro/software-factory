@@ -1,4 +1,12 @@
-import type { Chat, Item, OpenBody, ReviewPr, ThreadId, Workspace } from "@sf/shared";
+import {
+  type Chat,
+  type Item,
+  itemLabel,
+  type OpenBody,
+  type ReviewPr,
+  type ThreadId,
+  type Workspace,
+} from "@sf/shared";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   Archive,
@@ -113,7 +121,7 @@ export function ItemMenu({ item, children }: { item: Item; children: ReactElemen
     linear && link("Open in Linear", linear),
     item.pr && link(`Open PR #${item.pr.number} on GitHub`, item.pr.url),
     "-",
-    copy("Copy issue key", item.linearKey, item.linearKey),
+    copy("Copy issue key", item.linearKey, "issue key"),
     copy("Copy branch name", item.branch, "branch name"),
     copy("Copy worktree path", item.worktreePath, "worktree path"),
     item.pr && copy("Copy PR link", item.pr.url, "PR link"),
@@ -168,7 +176,7 @@ export function ReviewMenu({ pr, children }: { pr: ReviewPr; children: ReactElem
       !pr.agentRunning && {
         label: "Review the latest changes",
         icon: <RotateCcw size={13} />,
-        onSelect: () => run(api.newRound(pr.id, false)),
+        onSelect: () => run(api.newRound(pr.id, { fresh: false })),
       },
     pr.agentRunning && {
       label: "Stop agent",
@@ -258,7 +266,7 @@ export function ArchiveItemDialog({
 }) {
   const navigate = useNavigate();
   const params = useParams({ strict: false });
-  const archive = useAction(() => api.archiveItem(item.id), `Archived ${item.linearKey}`);
+  const archive = useAction(() => api.archiveItem(item.id), `Archived ${itemLabel(item)}`);
   const submit = async () => {
     if (!(await archive.run())) return;
     onOpenChange(false);
@@ -269,7 +277,7 @@ export function ArchiveItemDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Archive ${item.linearKey}?`}
+      title={`Archive ${item.linearKey ?? "this item"}?`}
       description="Stops any running agent and hides the item. The branch and PR stay on GitHub."
       onSubmit={() => void submit()}
       footer={

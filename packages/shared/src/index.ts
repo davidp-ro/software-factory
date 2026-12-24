@@ -3,7 +3,8 @@ import { z } from "zod";
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-export const MODES = ["planning", "implement", "refinement"] as const;
+/** The stages of an item, in order. Discuss is for questions and investigation, and never moves on by itself. */
+export const MODES = ["discuss", "planning", "implement", "refinement"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type ItemStatus =
@@ -93,13 +94,18 @@ export interface Item {
   id: string;
   workspaceId: string;
   thread: ThreadId;
-  linearKey: string;
+  /** Null for work described by the user instead of a ticket. */
+  linearKey: string | null;
   linearUrl: string | null;
   title: string | null;
+  /** What the user wrote when starting it: the work itself, or a note next to the ticket. */
+  description: string | null;
   mode: Mode;
   status: ItemStatus;
   statusReason: string | null;
   queuedMode: Mode | null;
+  /** Whether the item moves on to the next stage by itself. */
+  autoAdvance: boolean;
   baseBranch: string;
   branch: string | null;
   worktreePath: string | null;
@@ -118,6 +124,10 @@ export interface Item {
   updatedAt: string;
   archivedAt: string | null;
 }
+
+/** What to call an item in a sentence: its issue key, or its title when it has no ticket. */
+export const itemLabel = (item: Pick<Item, "linearKey" | "title">): string =>
+  item.linearKey ?? item.title ?? "Untitled work";
 
 export type ReviewStatus =
   | "preparing"
@@ -148,6 +158,12 @@ export interface Finding {
   suggestion: string | null;
 }
 
+/** The first line of a report_findings result; the thread shows that round's findings in its place. */
+export const findingsHeading = (roundId: string) => `Findings recorded for round ${roundId}.`;
+
+export const findingsRound = (toolResult: string): string | null =>
+  /^Findings recorded for round (\S+)\.\n/.exec(toolResult)?.[1] ?? null;
+
 export type AnchorStatus = "exact" | "reanchored" | "body_only";
 
 export interface DraftComment {
@@ -169,11 +185,19 @@ export interface ReviewDraft {
   warnings: string[];
 }
 
+/** How a round reviews: one agent on its own, or superpowers' code review skill with a separate reviewer. */
+export type ReviewMethod = "standard" | "superpowers";
+
+/** The superpowers plugin among installed plugin ids, whichever marketplace it came from. */
+export const superpowersPlugin = (installed: string[]): string | null =>
+  installed.find((id) => id.startsWith("superpowers@")) ?? null;
+
 export interface ReviewRound {
   id: string;
   prId: string;
   roundNo: number;
   kind: "initial" | "incremental" | "fresh";
+  method: ReviewMethod;
   status: ReviewStatus;
   sessionId: string | null;
   baseSha: string | null;
@@ -205,6 +229,8 @@ export interface ReviewPr {
   state: "OPEN" | "MERGED" | "CLOSED";
   /** GitHub's overall review decision for the PR. */
   reviewDecision: ReviewDecision | null;
+  /** The checkout the review agent works in, once a round has prepared it. */
+  worktreePath: string | null;
   updatedAtGh: string | null;
   latestRound: ReviewRound | null;
   /** True while a review agent is running a turn for this PR. */
@@ -303,7 +329,8 @@ export const ToolApprovalResponse = z.object({
 });
 export const PlanApprovalResponse = z.object({
   kind: z.literal("plan_approval"),
-  decision: z.enum(["approve", "feedback"]),
+  /** `approve_only` saves the plan without implementing it. */
+  decision: z.enum(["approve", "approve_only", "feedback"]),
   feedback: z.string().optional(),
 });
 export const ReviewPostResponse = z.object({
@@ -431,6 +458,7 @@ export interface Settings {
   userName: string;
   defaults: {
     prep: RoleDefaults;
+    discuss: RoleDefaults;
     planning: RoleDefaults;
     implement: RoleDefaults;
     refinement: RoleDefaults;
@@ -444,6 +472,8 @@ export interface Settings {
   batch: { quietSec: number; capSec: number; checksWaitCapSec: number };
   guards: { maxAgentRepliesPerThread: number; maxBotOnlyBatches: number; maxSameCheckFailures: number };
   bots: { actionable: string[]; ignored: string[] };
+  /** Review other people's PRs with superpowers' code review skill, unless a round says otherwise. */
+  superpowersReviews: boolean;
   /** After refinement addresses someone's feedback, ask them to review again. */
   rerequestReviews: boolean;
   notifications: boolean;
@@ -502,21 +532,35 @@ export const UpdateWorkspaceBody = z.object({
   allowRules: z.array(z.string()).optional(),
   linearStatusMap: z.object({ started: z.string(), review: z.string() }).optional(),
 });
-export const CreateItemBody = z.object({
-  workspaceId: z.string(),
-  linear: z.string().min(1),
-  baseBranch: z.string().optional(),
-});
+export const START_MODES = ["discuss", "planning"] as const;
+export type StartMode = (typeof START_MODES)[number];
+
+/** A ticket, described work, or a ticket with a note. */
+export const CreateItemBody = z
+  .object({
+    workspaceId: z.string(),
+    linear: z.string().trim().min(1).optional(),
+    description: z.string().trim().min(1).optional(),
+    /** Left out, a ticket starts in Planning and described work in Discuss. */
+    startIn: z.enum(START_MODES).optional(),
+    /** Left out, it is on for a ticket and off for described work. */
+    autoAdvance: z.boolean().optional(),
+    baseBranch: z.string().optional(),
+  })
+  .refine((b) => b.linear || b.description, { message: "Give a Linear issue or describe the work" });
 export const UpdateItemBody = z.object({
   model: z.string().optional(),
   effort: z.enum(EFFORTS).optional(),
+  autoAdvance: z.boolean().optional(),
 });
 export const SwitchModeBody = z.object({ mode: z.enum(MODES), when: z.enum(["now", "after_turn"]) });
 export const SendMessageBody = z.object({ text: z.string().min(1) });
 export const AddReviewBody = z.object({ workspaceId: z.string(), pr: z.string().min(1) });
-export const NewRoundBody = z.object({ fresh: z.boolean() });
+/** `superpowers` picks the review method for this round; left out, the setting decides. */
+export const StartReviewBody = z.object({ superpowers: z.boolean().optional() });
+export const NewRoundBody = z.object({ fresh: z.boolean(), superpowers: z.boolean().optional() });
 export const CreateChatBody = z.object({ workspaceId: z.string(), text: z.string().min(1) });
-export const UpdateChatBody = UpdateItemBody;
+export const UpdateChatBody = UpdateItemBody.omit({ autoAdvance: true });
 export const OpenBody = z.object({
   target: z.object({ kind: z.enum(["item", "review", "chat", "workspace"]), id: z.string() }),
   app: z.enum(["vscode", "finder", "terminal"]),
@@ -540,6 +584,8 @@ export type CreateItemBody = z.infer<typeof CreateItemBody>;
 export type UpdateItemBody = z.infer<typeof UpdateItemBody>;
 export type SwitchModeBody = z.infer<typeof SwitchModeBody>;
 export type AddReviewBody = z.infer<typeof AddReviewBody>;
+export type StartReviewBody = z.infer<typeof StartReviewBody>;
+export type NewRoundBody = z.infer<typeof NewRoundBody>;
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 export type UpdateChatBody = z.infer<typeof UpdateChatBody>;
 export type OpenBody = z.infer<typeof OpenBody>;

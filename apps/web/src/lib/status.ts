@@ -1,4 +1,5 @@
-import type { Finding, Item, ItemStatus, Mode, ReviewEvent, ReviewStatus } from "@sf/shared";
+import type { Finding, Item, ItemStatus, Mode, ReviewEvent, ReviewPr, ReviewStatus } from "@sf/shared";
+import { lowerFirst } from "./format";
 
 export type Tone = "run" | "andon" | "ok" | "warn" | "err" | "idle" | "off";
 
@@ -40,6 +41,7 @@ export const REVIEW_STATUS: Record<ReviewStatus, StatusMeta> = {
 };
 
 export const MODE_LABEL: Record<Mode, string> = {
+  discuss: "Discuss",
   planning: "Planning",
   implement: "Implement",
   refinement: "Refinement",
@@ -116,6 +118,17 @@ export function checksLabel(state: string | null): string {
     default:
       return "No checks";
   }
+}
+
+/** Where an item is and how it is doing there. */
+export function itemState(item: Item): string {
+  const { label } = ITEM_STATUS[item.status];
+  return item.status === "done_merged" ? label : `${MODE_LABEL[item.mode]}, ${lowerFirst(label)}`;
+}
+
+export function reviewState(pr: ReviewPr): string {
+  if (pr.agentRunning) return "Reviewing";
+  return pr.latestRound ? REVIEW_STATUS[pr.latestRound.status].label : "Not reviewed";
 }
 
 export function itemTitle(item: Item): string {

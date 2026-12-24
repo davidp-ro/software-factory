@@ -1,19 +1,21 @@
 import type { Finding, ReviewDetail, ReviewPr, ReviewRound } from "@sf/shared";
 import { useParams } from "@tanstack/react-router";
-import { ChevronRight, History, ListChecks, Play, RotateCcw, Square, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { History, Play, RotateCcw, Square, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import { Composer } from "../components/chat/composer";
 import { ThreadView } from "../components/chat/thread-view";
-import { InlineCode, Markdown } from "../components/markdown";
-import { copy, DismissReviewDialog, fileEntries, ReviewMenu } from "../components/menus";
+import { findingsPlaces } from "../components/chat/timeline";
+import { DraftContext, FindingsCard } from "../components/findings";
+import { LineTrack, reviewLine } from "../components/line";
+import { DismissReviewDialog, ReviewMenu } from "../components/menus";
+import { SuperpowersSwitch, useSuperpowers } from "../components/review-method";
 import { Chip, EmptyState, ExtLink, Lamp, Spinner, StatusText } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
-import { ContextMenu, type MenuEntry } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
 import { api } from "../lib/api";
-import { cx, formatDateTime, lineRange, shortSha } from "../lib/format";
-import { toastError, useAction, useReview, useReviewDetail, useWorkspaces } from "../lib/queries";
-import { REVIEW_STATUS, SEVERITY_TONE, VERDICT_LABEL, VERDICT_TONE } from "../lib/status";
+import { cx, formatDateTime, shortSha } from "../lib/format";
+import { toastError, useAction, useReview, useReviewDetail, useThread, useWorkspaces } from "../lib/queries";
+import { REVIEW_STATUS, VERDICT_LABEL, VERDICT_TONE } from "../lib/status";
 
 export function ReviewPage() {
   const { prId } = useParams({ from: "/w/$workspaceId/review/$prId" });
@@ -25,6 +27,8 @@ export function ReviewPage() {
 function ReviewView({ pr }: { pr: ReviewPr }) {
   const detail = useReviewDetail(pr.id);
   const round = pr.latestRound;
+  const [insert, setInsert] = useState<{ text: string } | null>(null);
+  const draft = useCallback((text: string) => setInsert({ text }), []);
   const send = (text: string) =>
     api.sendReviewMessage(pr.id, text).catch((err) => {
       toastError(err);
@@ -35,19 +39,21 @@ function ReviewView({ pr }: { pr: ReviewPr }) {
     <>
       <ReviewHeader pr={pr} />
       {round ? (
-        <>
+        <DraftContext value={draft}>
           <RoundBanner pr={pr} round={round} />
           <ThreadView
             thread={pr.thread}
             running={pr.agentRunning}
             header={detail.data && <ReviewCards detail={detail.data} round={round} />}
+            repin={detail.data}
           />
           <Composer
             onSend={send}
             placeholder="Tell the agent what to post, drop, or reword"
             hint={round.status === "posted" ? "Start a new round to review new commits" : undefined}
+            insert={insert}
           />
-        </>
+        </DraftContext>
       ) : (
         <StartReview pr={pr} />
       )}
@@ -64,12 +70,12 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
 
   return (
     <ReviewMenu pr={pr}>
-      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5">
-        <div className="flex items-center gap-3">
+      <header className="shrink-0 pt-3">
+        <div className="flex items-center gap-3 px-5">
           <ExtLink href={pr.url} className="font-mono text-xs text-muted" title="Open on GitHub">
             #{pr.number}
           </ExtLink>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{pr.title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{pr.title}</h1>
           {pr.agentRunning ? (
             <StatusText tone="run" label="Agent working" />
           ) : (
@@ -84,7 +90,7 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
             <Trash2 size={13} />
           </Button>
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
+        <div className="mt-1.5 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-5 text-2xs text-muted">
           {ws && (
             <span>
               {ws.ghOwner}/{ws.ghRepo}
@@ -100,6 +106,7 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
           {pr.isDraft && <Chip>draft</Chip>}
           {pr.state !== "OPEN" && <Chip>{pr.state.toLowerCase()}</Chip>}
         </div>
+        <LineTrack line={reviewLine(pr)} label="Review progress" />
         <DismissReviewDialog pr={pr} open={dismissing} onOpenChange={setDismissing} />
       </header>
     </ReviewMenu>
@@ -107,7 +114,8 @@ function ReviewHeader({ pr }: { pr: ReviewPr }) {
 }
 
 function StartReview({ pr }: { pr: ReviewPr }) {
-  const start = useAction(() => api.startReview(pr.id));
+  const superpowers = useSuperpowers();
+  const start = useAction(() => api.startReview(pr.id, { superpowers: superpowers.on }));
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
       <div className="max-w-md">
@@ -121,6 +129,7 @@ function StartReview({ pr }: { pr: ReviewPr }) {
         {start.pending ? <Spinner /> : <Play size={14} fill="currentColor" />}
         Start review
       </Button>
+      <SuperpowersSwitch state={superpowers} />
     </div>
   );
 }
@@ -128,13 +137,14 @@ function StartReview({ pr }: { pr: ReviewPr }) {
 const ENDED: ReviewRound["status"][] = ["posted", "failed", "interrupted", "cancelled"];
 
 function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
-  const newRound = useAction((fresh: boolean) => api.newRound(pr.id, fresh));
+  const superpowers = useSuperpowers();
+  const newRound = useAction((fresh: boolean) => api.newRound(pr.id, { fresh, superpowers: superpowers.on }));
   if (!ENDED.includes(round.status) || pr.agentRunning) return null;
   const posted = round.status === "posted";
   return (
     <div
       className={cx(
-        "mx-5 mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-md border px-3 py-2",
+        "flex shrink-0 flex-wrap items-center gap-3 border-b px-5 py-2",
         posted
           ? "border-line bg-raised/50"
           : round.status === "failed"
@@ -152,7 +162,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
             )}
             <span className="text-muted">{formatDateTime(round.postedAt)}</span>
             {round.postedUrl && (
-              <ExtLink href={round.postedUrl} className="ml-2 text-impl">
+              <ExtLink href={round.postedUrl} className="ml-2 whitespace-nowrap text-focus">
                 View on GitHub
               </ExtLink>
             )}
@@ -166,6 +176,7 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
           </>
         )}
       </div>
+      <SuperpowersSwitch state={superpowers} />
       <Button
         size="sm"
         variant="primary"
@@ -180,112 +191,25 @@ function RoundBanner({ pr, round }: { pr: ReviewPr; round: ReviewRound }) {
         onClick={() => void newRound.run(true)}
         title="Review the whole PR again without the previous round's context"
       >
-        <RotateCcw size={12} /> New round (start fresh)
+        <RotateCcw size={12} /> Start fresh
       </Button>
     </div>
   );
 }
 
 function ReviewCards({ detail, round }: { detail: ReviewDetail; round: ReviewRound }) {
-  const findings = detail.findings
-    .filter((f) => f.roundId === round.id)
-    .sort((a, b) => a.ordinal - b.ordinal);
+  const findings = detail.findings.filter((f) => f.roundId === round.id);
+  const events = useThread(detail.pr.thread).data?.events;
+  // Rounds from before the result named its round have no place in the thread.
+  const inThread = useMemo(() => findingsPlaces(events ?? []).has(round.id), [events, round.id]);
   const older = detail.rounds.filter((r) => r.id !== round.id).sort((a, b) => b.roundNo - a.roundNo);
   return (
     <div className="flex flex-col gap-2">
       {older.length > 0 && <RoundHistory rounds={older} findings={detail.findings} />}
-      {(findings.length > 0 || round.summary) && <FindingsCard round={round} findings={findings} />}
+      {!inThread && (findings.length > 0 || round.summary) && (
+        <FindingsCard round={round} findings={findings} />
+      )}
     </div>
-  );
-}
-
-function FindingsCard({ round, findings }: { round: ReviewRound; findings: Finding[] }) {
-  return (
-    <Disclosure
-      defaultOpen
-      icon={<ListChecks size={13} />}
-      title={`Round ${round.roundNo} findings`}
-      meta={
-        <span className="flex items-center gap-2">
-          {round.suggestedVerdict && (
-            <span>
-              suggests <span className="text-fg">{VERDICT_LABEL[round.suggestedVerdict]}</span>
-            </span>
-          )}
-          <span>{findings.length}</span>
-        </span>
-      }
-    >
-      {round.summary && <Markdown text={round.summary} className="mb-3 text-xs text-muted" />}
-      <ol className="flex flex-col divide-y divide-line">
-        {findings.map((f) => (
-          <FindingRow key={f.id} prId={round.prId} finding={f} />
-        ))}
-      </ol>
-    </Disclosure>
-  );
-}
-
-function FindingRow({ prId, finding: f }: { prId: string; finding: Finding }) {
-  const [open, setOpen] = useState(true);
-  const lines = lineRange(f.startLine, f.line);
-  // Line numbers on the old side don't exist in the PR's checkout.
-  const line = f.side === "LEFT" ? null : (f.startLine ?? f.line);
-  const menu: MenuEntry[] = [
-    ...fileEntries({ kind: "review", id: prId }, f.path, line),
-    "-",
-    copy("Copy finding", `${f.title}\n\n${f.body}`, "finding"),
-    copy("Copy suggested change", f.suggestion, "suggested change"),
-  ];
-  return (
-    <ContextMenu items={menu}>
-      <li className="py-2 first:pt-0 last:pb-0">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          className="flex w-full items-start gap-2 text-left"
-        >
-          <span className="w-5 shrink-0 pt-px text-right font-mono text-xs text-faint">{f.ordinal}</span>
-          <Chip tone={SEVERITY_TONE[f.severity]} className="mt-px w-16 justify-center">
-            {f.severity}
-          </Chip>
-          <span className="min-w-0 flex-1">
-            <span className="text-sm font-medium">
-              <InlineCode text={f.title} />
-            </span>
-            {f.path && (
-              <span className="mt-0.5 block truncate font-mono text-2xs text-muted">
-                {f.path}
-                {lines && `:${lines}`}
-                {f.side === "LEFT" && <span className="text-faint"> (old)</span>}
-              </span>
-            )}
-          </span>
-          <ChevronRight
-            size={13}
-            className={cx("mt-1 shrink-0 text-faint transition-transform", open && "rotate-90")}
-          />
-        </button>
-        {open && (
-          <div className="mt-1.5 ml-7 flex flex-col gap-2">
-            {f.quotedCode && (
-              <pre className="overflow-x-auto rounded border border-line bg-sunken px-2.5 py-1.5 font-mono text-2xs text-muted">
-                {f.quotedCode}
-              </pre>
-            )}
-            <Markdown text={f.body} className="text-xs" />
-            {f.suggestion && (
-              <div>
-                <div className="mb-0.5 text-2xs text-ok">Suggested change</div>
-                <pre className="overflow-x-auto rounded border border-ok/30 bg-sunken px-2.5 py-1.5 font-mono text-2xs">
-                  {f.suggestion}
-                </pre>
-              </div>
-            )}
-          </div>
-        )}
-      </li>
-    </ContextMenu>
   );
 }
 
@@ -299,7 +223,10 @@ function RoundHistory({ rounds, findings }: { rounds: ReviewRound[]; findings: F
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span className="font-medium">Round {r.roundNo}</span>
-              <span className="text-2xs text-faint">{r.kind}</span>
+              <span className="text-2xs text-faint">
+                {r.kind}
+                {r.method === "superpowers" && ", with superpowers"}
+              </span>
               <StatusText tone={status.tone} label={status.label} />
               {r.postedVerdict && (
                 <Chip tone={VERDICT_TONE[r.postedVerdict]}>{VERDICT_LABEL[r.postedVerdict]}</Chip>
@@ -310,7 +237,7 @@ function RoundHistory({ rounds, findings }: { rounds: ReviewRound[]; findings: F
               </span>
               <span className="ml-auto text-2xs text-faint">{formatDateTime(r.postedAt ?? r.createdAt)}</span>
               {r.postedUrl && (
-                <ExtLink href={r.postedUrl} className="text-2xs text-impl">
+                <ExtLink href={r.postedUrl} className="text-2xs text-focus">
                   View
                 </ExtLink>
               )}
