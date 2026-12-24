@@ -9,13 +9,18 @@ import { simpleCommands, tokenize } from "../reviews/policy";
 function reaches(command: string, names: (text: string) => boolean, harmless: (argv: string[]) => boolean) {
   const plain = command.replace(/\\\n/g, "").replace(/["'\\]/g, "");
   if (!names(plain)) return false;
-  const tokens = tokenize(command.replace(/\s\d?>\s?(&\d|\/dev\/null)(?=\s|$)/g, " "));
+  const tokens = tokenize(command.replace(/[ \t]\d?>[ \t]?(&\d|\/dev\/null)(?=\s|$)/g, " "));
   const commands = tokens && simpleCommands(tokens);
   if (!commands) return true;
-  return commands.some(({ argv }) => names(argv.join(" ")) && !takesText(argv) && !harmless(argv));
+  return commands.some(({ argv }, i) => {
+    if (!names(argv.join(" ")) || harmless(argv)) return false;
+    const next = commands[i + 1];
+    return !takesText(argv) || (next?.op === "|" && !FILTERS.has(next.argv[0]!));
+  });
 }
 
 const TEXT_COMMANDS = new Set(["cat", "echo", "grep", "ls", "printf", "which"]);
+const FILTERS = new Set(["cut", "grep", "head", "jq", "sort", "tail", "uniq", "wc"]);
 
 /** Commands whose arguments are only text to them, such as a commit message. */
 function takesText([command, sub]: string[]): boolean {
@@ -60,10 +65,22 @@ const PUSH = named("push");
 
 export const writesToGitHub = (command: string) => reaches(command, (text) => GH.test(text), readsGitHub);
 
+/** Subcommands that never run what they are given. */
+const PLAIN_GIT = new Set([
+  "add",
+  "branch",
+  "checkout",
+  "diff",
+  "fetch",
+  "show",
+  "stash",
+  "status",
+  "switch",
+]);
+
 export const pushes = (command: string) =>
   reaches(
     command,
     (text) => GIT.test(text) && PUSH.test(text),
-    ([program, sub, next]) =>
-      program === "git" && !sub!.startsWith("-") && sub !== "push" && (next !== "push" || sub === "stash"),
+    ([program, sub]) => program === "git" && PLAIN_GIT.has(sub!),
   );

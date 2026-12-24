@@ -89,6 +89,8 @@ describe("what waits for the user", () => {
     "echo $'it\\'s'; gh pr create",
     'g"h" pr create',
     "gh pr view $(gh pr create)",
+    "echo x\n>/dev/null gh pr create",
+    "echo 'gh pr create' | sh",
   ])("is any other write to GitHub: %s", (command) => {
     expect(asks(off, command)).toBe(true);
     expect(asks(discuss, command)).toBe(true);
@@ -107,7 +109,7 @@ describe("what waits for the user", () => {
     'git commit -m "Say how gh pr create is used"',
     "git commit -m 'Use -X POST with gh api'",
     "gh api repos/o/r/pulls -H 'Accept: application/json' --jq '.[] | select(.title | test(\"-X POST\"))'",
-    "grep -rn gh src",
+    "grep -rn gh src | sort | head -5",
     "gh pr view 12 2>/dev/null",
     "gh pr checks 12 2>&1 | tail -5",
     "pnpm vitest run test/gh.test.ts && git log gh-pages",
@@ -132,6 +134,9 @@ describe("what waits for the user", () => {
     "sh -c 'git push' git",
     "# don't\ngit push",
     "git push > out.txt",
+    "git submodule foreach 'git push'",
+    "git rebase -x 'git push' main",
+    "echo git push | bash",
   ])("is a push only in Discuss: %s", (command) => {
     expect(asks(discuss, command)).toBe(true);
     expect(asks(off, command)).toBe(false);
