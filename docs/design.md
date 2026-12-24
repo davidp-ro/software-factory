@@ -108,14 +108,14 @@ Factory tools (server-executed, zod-validated): `open_pr`, `pr_reply_thread`, `p
    - Per batch the agent analyzes each entry, implements what is relevant, pushes, replies in each thread (addressed or declined with reason), resolves fixed ones, and posts one overview comment. Direct `gh pr comment` / `gh api` writes are denied by a hook so everything goes through the ledger.
    - Loop guards: a thread escalates to you after 2 agent replies; re-raised declined findings are suppressed by fingerprint; the same check failing after 3 pushes escalates; 5 batches with no human input pauses the item.
    - PR merged -> done, watcher stops, worktree removed if clean and pushed. PR closed unmerged -> parked for you to reopen or archive.
-6. **Discuss** sits before Planning and never advances by itself. Described work starts there by default; any item can be moved there.
+6. **Discuss** sits before Planning and never advances by itself. Pushing, opening a PR and changing anything else on GitHub ask first there, whatever the switch says. Described work starts there by default; any item can be moved there.
 7. **Auto-advance** is a switch on each item (on for tickets, off for described work). The rules are in `items/advance.ts`:
 
    | Event | On | Off |
    |---|---|---|
    | Plan approved | Implements | Waits in Planning with the plan saved |
    | Implement turn ends without a PR | One nudge, then waits for you | Goes idle |
-   | Agent calls `open_pr` or `gh pr create` | Opens it | Approval card first |
+   | Agent calls `open_pr`, or `gh` for anything but reading | Runs | Approval card first |
    | PR open | Refinement | Stays; feedback collects until you pick Refinement |
 
 8. **Controls:** send a message at any time (queued into the running turn), Stop, switch mode now or after the current turn, switch model and effort live.

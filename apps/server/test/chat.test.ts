@@ -178,8 +178,9 @@ describe("starting work from a chat", () => {
     expect(decide("work on SK-123", impl, { linear: "SK-123", description: "And push it" })).toBeUndefined();
   });
 
-  it("lets a named issue start in Discuss", () => {
-    expect(decide("look into SK-123", impl, { linear: "SK-123", startIn: "discuss" })).toBe("allow");
+  it("asks before starting a named issue in Discuss, which has no plan to approve first", () => {
+    expect(decide("look into SK-123", impl, { linear: "SK-123", startIn: "discuss" })).toBeUndefined();
+    expect(decide("plan SK-123", impl, { linear: "SK-123", startIn: "planning" })).toBe("allow");
   });
 
   it("reads issue keys the same way the policy and createItem do", () => {

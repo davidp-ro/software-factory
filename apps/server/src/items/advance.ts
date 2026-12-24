@@ -1,4 +1,5 @@
 import type { ItemRow } from "../store";
+import { pushes, writesToGitHub } from "./outward";
 
 type Stage = Pick<ItemRow, "mode" | "auto_advance">;
 
@@ -15,12 +16,16 @@ export function modeAfterPrOpened(item: Stage): ItemRow["mode"] {
   return advances(item) ? "refinement" : item.mode;
 }
 
-export const prNeedsApproval = (item: Stage) => !advances(item);
-
 export const OPEN_PR_TOOL = "mcp__factory__open_pr";
 
-/** Whether a tool call opens a PR: the factory's own tool, or the GitHub CLI. */
-export function opensPr(toolName: string, input: Record<string, unknown>): boolean {
-  if (toolName === OPEN_PR_TOOL) return true;
-  return toolName === "Bash" && /\bgh\b[^|;&\n]*\bpr\s+(create|new)\b/.test(String(input.command ?? ""));
+/**
+ * Why a tool call waits for the user, or null when it does not. An item that does not advance by itself asks
+ * before it opens a PR or changes anything else on GitHub, and before it pushes while in Discuss.
+ */
+export function heldBack(item: Stage, toolName: string, input: Record<string, unknown>): string | null {
+  if (advances(item)) return null;
+  const discuss = item.mode === "discuss";
+  const command = toolName === "Bash" ? String(input.command ?? "") : "";
+  if (toolName !== OPEN_PR_TOOL && !writesToGitHub(command) && !(discuss && pushes(command))) return null;
+  return discuss ? "This item is in Discuss." : "Auto-advance is off for this item.";
 }

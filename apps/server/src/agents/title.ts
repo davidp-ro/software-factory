@@ -19,6 +19,7 @@ export function openingTitle(text: string): string {
 
 function tidy(answer: string): string | null {
   const line = (answer.trim().split("\n")[0] ?? "")
+    .replace(/^[#*_\s]*title[*_]*:[*_\s]*/i, "")
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\.$/, "")
     .trim();

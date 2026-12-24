@@ -31,6 +31,14 @@ describe("titleFor", () => {
     expect(await titleFor(LONG)).toBe("Export button dead in Safari");
   });
 
+  it.each(["Title: Export button dead in Safari", '**Title:** "Export button dead in Safari"'])(
+    "drops a label in front of the title: %s",
+    async (answer) => {
+      answers(answer);
+      expect(await titleFor(LONG)).toBe("Export button dead in Safari");
+    },
+  );
+
   it("falls back to the start of the text when that fails", async () => {
     const start = "The export button on the projects page does nothing in…";
     h.query.mockImplementation(() => {

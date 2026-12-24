@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterImplementTurn, modeAfterPrOpened, opensPr, prNeedsApproval } from "../src/items/advance";
+import { afterImplementTurn, heldBack, modeAfterPrOpened, OPEN_PR_TOOL } from "../src/items/advance";
 
 const on = { mode: "implement", auto_advance: 1 } as const;
 const off = { mode: "implement", auto_advance: 0 } as const;
@@ -31,28 +31,78 @@ describe("when a PR opens", () => {
   });
 });
 
-describe("before a PR opens", () => {
-  it("asks the user with auto-advance off, and always in Discuss", () => {
-    expect(prNeedsApproval(on)).toBe(false);
-    expect(prNeedsApproval(off)).toBe(true);
-    expect(prNeedsApproval({ mode: "discuss", auto_advance: 1 })).toBe(true);
+describe("what waits for the user", () => {
+  const discuss = { mode: "discuss", auto_advance: 1 } as const;
+  const asks = (item: Parameters<typeof heldBack>[0], command: string) =>
+    heldBack(item, "Bash", { command }) !== null;
+
+  it("is nothing while the item advances by itself", () => {
+    expect(heldBack(on, OPEN_PR_TOOL, { title: "x" })).toBeNull();
+    expect(asks(on, "gh pr create --fill")).toBe(false);
   });
 
-  it("recognizes the ways an agent opens one", () => {
-    expect(opensPr("mcp__factory__open_pr", { title: "x" })).toBe(true);
-    for (const command of [
-      "gh pr create --fill",
-      "git push && gh pr create",
-      "gh -R o/r pr create",
-      "gh pr new",
-    ])
-      expect(opensPr("Bash", { command })).toBe(true);
+  it("is opening the PR, with auto-advance off and always in Discuss", () => {
+    expect(heldBack(off, OPEN_PR_TOOL, { title: "x" })).toBe("Auto-advance is off for this item.");
+    expect(heldBack(discuss, OPEN_PR_TOOL, { title: "x" })).toBe("This item is in Discuss.");
   });
 
-  it("lets everything else through", () => {
-    for (const command of ["gh pr view 12", "git push", "echo create", "gh pr list && echo create"])
-      expect(opensPr("Bash", { command })).toBe(false);
-    expect(opensPr("mcp__factory__update_pr_description", {})).toBe(false);
-    expect(opensPr("Bash", {})).toBe(false);
+  it.each([
+    "gh pr create --fill",
+    "git push && gh pr create",
+    "gh -R o/r pr create",
+    "gh --repo=o/r pr new",
+    'gh "pr" create',
+    "gh pr \\\n  create --fill",
+    "GH_TOKEN=x gh pr create",
+    "/opt/homebrew/bin/gh pr create",
+    "bash -c 'gh pr create'",
+    "if true; then gh pr create; fi",
+    "url=$(gh pr create --fill)",
+    "echo 12 | xargs -n1 gh pr merge",
+    "gh pr comment 12 --body hi",
+    "gh stack submit",
+    "gh api repos/o/r/pulls -X POST",
+    "gh api -XPOST repos/o/r/pulls",
+    "gh api --method=PATCH repos/o/r/pulls/1",
+    "gh api repos/o/r/pulls -f title=x",
+    "gh api repos/o/r/pulls -ftitle=x",
+    "gh api repos/o/r/pulls --input body.json",
+    "gh api graphql -f query='mutation { createPullRequest }'",
+    "gh auth token",
+  ])("is any other write to GitHub: %s", (command) => {
+    expect(asks(off, command)).toBe(true);
+    expect(asks(discuss, command)).toBe(true);
+  });
+
+  it.each([
+    "gh pr view 12 --json title --jq '.title | length'",
+    "gh pr list && echo create",
+    "gh -R o/r pr checks 12",
+    "gh run view 1 --log-failed | tail -20",
+    "gh api repos/o/r/pulls/12/comments",
+    "gh api -X GET search/issues -f q=bug",
+    "gh search issues bug",
+    "gh auth status",
+    "gh --version",
+    'git commit -m "Say how gh pr create is used"',
+    "echo create",
+    "pnpm test",
+  ])("is not a read or a local command: %s", (command) => {
+    expect(asks(off, command)).toBe(false);
+    expect(asks(discuss, command)).toBe(false);
+  });
+
+  it.each(["git push", "git -C . push -u origin HEAD", "git commit -am x && git push", "env git push"])(
+    "is a push only in Discuss: %s",
+    (command) => {
+      expect(asks(discuss, command)).toBe(true);
+      expect(asks(off, command)).toBe(false);
+    },
+  );
+
+  it("leaves other tools alone", () => {
+    expect(heldBack(off, "mcp__factory__update_pr_description", {})).toBeNull();
+    expect(heldBack(discuss, "Bash", {})).toBeNull();
+    expect(asks(discuss, "git log --grep push && git stash push -m x")).toBe(false);
   });
 });

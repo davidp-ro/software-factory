@@ -65,7 +65,7 @@ import {
   userName,
 } from "../store";
 import { errorMessage, log, newId, now, parseJson, truncate } from "../util";
-import { afterImplementTurn, modeAfterPrOpened, OPEN_PR_TOOL, opensPr, prNeedsApproval } from "./advance";
+import { afterImplementTurn, heldBack, modeAfterPrOpened, OPEN_PR_TOOL } from "./advance";
 import { prDescriptionTool, withLinearFooter } from "./pr-description";
 import { REQUEST_REVIEW_TOOL, requestReviewPolicy, requestReviewTool } from "./reviewers";
 import {
@@ -126,27 +126,26 @@ registerRole("build", {
       },
       allowedTools: [OPEN_PR_TOOL, "mcp__factory__update_pr_description", ...(ws?.allowRules ?? [])],
       mcpServers: { factory: buildTools(session) },
-      hooks: { PreToolUse: [{ matcher: `Bash|${OPEN_PR_TOOL}`, hooks: [prGate(session)] }] },
+      hooks: { PreToolUse: [{ matcher: `Bash|${OPEN_PR_TOOL}`, hooks: [waitForUser(session)] }] },
     };
   },
   policy: (session, toolName, input) =>
     toolName === REQUEST_REVIEW_TOOL ? requestReviewPolicy(sessionItem(session), input) : null,
 });
 
-/** Turns opening a PR into an approval card while the item does not advance by itself. */
-const prGate =
+/** Turns what the item may not do by itself into an approval card. */
+const waitForUser =
   (session: SessionRow): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const item = sessionItem(session);
-    if (!item || !prNeedsApproval(item)) return {};
-    if (!opensPr(input.tool_name, input.tool_input as Record<string, unknown>)) return {};
+    const reason = item && heldBack(item, input.tool_name, input.tool_input as Record<string, unknown>);
+    if (!reason) return {};
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "ask",
-        permissionDecisionReason:
-          item.mode === "discuss" ? "This item is in Discuss." : "Auto-advance is off for this item.",
+        permissionDecisionReason: reason,
       },
     };
   };
