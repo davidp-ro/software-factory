@@ -1,41 +1,29 @@
-import { type Health, type Item, MODES, type Mode, type ReviewPr, type UsageWindow } from "@sf/shared";
+import type { Health, UsageWindow } from "@sf/shared";
 import { Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
-import { ItemMenu, ReviewMenu } from "../components/menus";
+import { MessageSquare, RefreshCw } from "lucide-react";
+import { useMemo } from "react";
+import { itemLine, LineMark, reviewLine } from "../components/line";
+import { ChatMenu, ItemMenu, ReviewMenu } from "../components/menus";
 import { PageHeader } from "../components/pane";
-import { Lamp, NeedsYou } from "../components/ui/bits";
+import { EmptyState, Lamp, NeedsYou } from "../components/ui/bits";
 import { Button } from "../components/ui/button";
 import { UsageBar } from "../components/usage";
 import { api } from "../lib/api";
 import { cx, formatDateTime, timeAgo, timeUntil } from "../lib/format";
-import { useAction, useHealth, useItems, useReviews, useWorkspaces } from "../lib/queries";
-import { ITEM_STATUS, itemTitle, MODE_LABEL, REVIEW_STATUS, type Tone } from "../lib/status";
-
-const FINISHED: Item["status"][] = ["done_merged", "closed_unmerged"];
-
-/** Reviews you have started that are still going: open and not yet approved by anyone. */
-function inProgress(r: ReviewPr) {
-  return r.latestRound !== null && r.state === "OPEN" && r.reviewDecision !== "APPROVED";
-}
+import { changedAt, type Entry, overview } from "../lib/overview";
+import { useAction, useChats, useHealth, useItems, useReviews, useWorkspaces } from "../lib/queries";
+import { ITEM_STATUS, itemState, itemTitle, reviewState, type Tone } from "../lib/status";
 
 export function OverviewPage() {
+  const workspaces = useWorkspaces();
   const items = useItems();
   const reviews = useReviews();
-  const workspaces = useWorkspaces();
+  const chats = useChats();
+  const groups = useMemo(() => overview(items, reviews, chats), [items, reviews, chats]);
   const poll = useAction(() => api.pollNow(), "Checking GitHub and Linear now");
   // Rows name their workspace only when there is more than one
   const wsName = (id: string) =>
     workspaces.length > 1 ? workspaces.find((w) => w.id === id)?.name : undefined;
-  const active = items.filter((i) => !i.archivedAt && !FINISHED.includes(i.status));
-  const started = reviews
-    .filter(inProgress)
-    .sort(
-      (a, b) =>
-        b.needsYou - a.needsYou ||
-        Number(b.agentRunning) - Number(a.agentRunning) ||
-        (b.updatedAtGh ?? b.createdAt).localeCompare(a.updatedAtGh ?? a.createdAt),
-    );
 
   return (
     <>
@@ -45,23 +33,31 @@ export function OverviewPage() {
         </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="flex min-w-0 flex-col gap-6">
-            {MODES.map((mode) => (
-              <ModeLane
-                key={mode}
-                mode={mode}
-                items={active.filter((i) => i.mode === mode)}
-                wsName={wsName}
-              />
+        <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-8 px-5 pt-2 pb-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="flex min-w-0 flex-col gap-7">
+            {groups.length === 0 && (
+              <div className="rounded-md bg-panel px-4 py-10">
+                <EmptyState title="Nothing going on">
+                  Start an item from a workspace's Work list, or a review from its Review list.
+                </EmptyState>
+              </div>
+            )}
+            {groups.map((g) => (
+              <section key={g.key}>
+                <h2 className="mb-2 flex min-h-6 items-center gap-2 text-sm font-semibold">
+                  {g.title}
+                  <span className="font-normal text-muted tabular-nums">{g.entries.length}</span>
+                </h2>
+                <div className="overflow-hidden rounded-md bg-panel">
+                  {g.key === "waiting" && <div className="hazard h-1.5" />}
+                  <div className="divide-y divide-line/70">
+                    {g.entries.map((e) => (
+                      <EntryRow key={entryId(e)} entry={e} wsName={wsName} />
+                    ))}
+                  </div>
+                </div>
+              </section>
             ))}
-            <Section title="Reviews in progress" count={started.length}>
-              {started.length === 0 ? (
-                <Empty>No reviews in progress. Start one from a workspace's Review list.</Empty>
-              ) : (
-                started.map((r) => <ReviewLine key={r.id} pr={r} workspace={wsName(r.workspaceId)} />)
-              )}
-            </Section>
           </div>
           <HealthColumn />
         </div>
@@ -70,139 +66,112 @@ export function OverviewPage() {
   );
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  return (
-    <section>
-      <div className="mb-2 flex items-baseline gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {count !== undefined && <span className="font-mono text-xs text-faint">{count}</span>}
-      </div>
-      <div className="overflow-hidden rounded-md border border-line bg-panel">{children}</div>
-    </section>
-  );
-}
+const entryId = (e: Entry) => (e.kind === "item" ? e.item.id : e.kind === "review" ? e.pr.id : e.chat.id);
 
-function Empty({ children }: { children: ReactNode }) {
-  return <div className="px-3 py-3 text-xs text-faint">{children}</div>;
-}
+const ROW = "grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 hover:bg-raised/70";
 
-const LANE_EMPTY: Record<Mode, string> = {
-  discuss: "Nothing being discussed.",
-  planning: "Nothing being planned.",
-  implement: "Nothing being implemented.",
-  refinement: "No PRs being refined.",
-};
-
-function ModeLane({
-  mode,
-  items,
-  wsName,
-}: {
-  mode: Mode;
-  items: Item[];
-  wsName: (id: string) => string | undefined;
-}) {
-  const sorted = items
-    .slice()
-    .sort((a, b) => b.needsYou - a.needsYou || b.updatedAt.localeCompare(a.updatedAt));
-  return (
-    <Section title={MODE_LABEL[mode]} count={items.length}>
-      {sorted.length === 0 ? (
-        <Empty>{LANE_EMPTY[mode]}</Empty>
-      ) : (
-        sorted.map((i) => <ItemLine key={i.id} item={i} workspace={wsName(i.workspaceId)} />)
-      )}
-    </Section>
-  );
-}
-
-function Rail({ on }: { on: boolean }) {
-  return on ? <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" /> : null;
-}
-
-function WorkspaceTag({ name }: { name: string | undefined }) {
-  return name ? <span className="max-w-28 shrink-0 truncate text-faint">{name}</span> : null;
-}
-
-function ItemLine({ item, workspace }: { item: Item; workspace?: string }) {
-  const status = ITEM_STATUS[item.status];
-  const detail = status.tone === "run" ? item.activity : item.statusReason;
+function EntryRow({ entry, wsName }: { entry: Entry; wsName: (id: string) => string | undefined }) {
+  if (entry.kind === "review") {
+    const { pr } = entry;
+    return (
+      <ReviewMenu pr={pr}>
+        <Link
+          to="/w/$workspaceId/review/$prId"
+          params={{ workspaceId: pr.workspaceId, prId: pr.id }}
+          className={ROW}
+        >
+          <LineMark line={reviewLine(pr)} />
+          <RowText
+            title={pr.title}
+            state={reviewState(pr)}
+            detail={
+              pr.reviewDecision === "CHANGES_REQUESTED" ? "changes requested" : pr.author && `by ${pr.author}`
+            }
+          />
+          <RowMeta
+            facts={[wsName(pr.workspaceId), `PR #${pr.number}`]}
+            at={changedAt(entry)}
+            needsYou={pr.needsYou}
+          />
+        </Link>
+      </ReviewMenu>
+    );
+  }
+  if (entry.kind === "chat") {
+    const { chat } = entry;
+    return (
+      <ChatMenu chat={chat}>
+        <Link
+          to="/w/$workspaceId/chat/$chatId"
+          params={{ workspaceId: chat.workspaceId, chatId: chat.id }}
+          className={ROW}
+        >
+          <MessageSquare size={14} className="text-muted" />
+          <RowText
+            title={chat.title}
+            state={chat.needsYou > 0 ? "Chat, waiting for you" : "Chat, running"}
+            detail={chat.activity}
+          />
+          <RowMeta facts={[wsName(chat.workspaceId)]} at={chat.updatedAt} needsYou={chat.needsYou} />
+        </Link>
+      </ChatMenu>
+    );
+  }
+  const { item } = entry;
   return (
     <ItemMenu item={item}>
       <Link
         to="/w/$workspaceId/implement/$itemId"
         params={{ workspaceId: item.workspaceId, itemId: item.id }}
-        className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
+        className={ROW}
       >
-        <Rail on={item.needsYou > 0} />
-        {item.linearKey ? (
-          <span className="font-mono text-xs text-muted">{item.linearKey}</span>
-        ) : (
-          <span className="text-2xs text-faint">No ticket</span>
-        )}
-        <span className="min-w-0">
-          <span className="block truncate text-sm">{itemTitle(item)}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-2xs">
-            <Lamp tone={status.tone} />
-            <span className={cx("shrink-0", toneText(status.tone))}>{status.label}</span>
-            {detail && <span className="min-w-0 truncate font-mono text-faint">{detail}</span>}
-          </span>
-        </span>
-        <span className="flex items-center gap-2 text-2xs text-faint">
-          <WorkspaceTag name={workspace} />
-          {item.pr && <span className="font-mono">#{item.pr.number}</span>}
-          <span className="w-16 text-right whitespace-nowrap">{timeAgo(item.updatedAt)}</span>
-          <span className="flex w-5 justify-end">
-            <NeedsYou count={item.needsYou} />
-          </span>
-        </span>
+        <LineMark line={itemLine(item)} />
+        <RowText
+          title={itemTitle(item)}
+          state={itemState(item)}
+          detail={ITEM_STATUS[item.status].tone === "run" ? item.activity : item.statusReason}
+        />
+        <RowMeta
+          facts={[wsName(item.workspaceId), item.linearKey, item.pr && `PR #${item.pr.number}`]}
+          at={item.updatedAt}
+          needsYou={item.needsYou}
+        />
       </Link>
     </ItemMenu>
   );
 }
 
-function toneText(tone: Tone): string {
-  return tone === "err"
-    ? "text-err"
-    : tone === "warn"
-      ? "text-warn"
-      : tone === "andon"
-        ? "text-andon"
-        : "text-muted";
+function RowText({ title, state, detail }: { title: string; state: string; detail?: string | null }) {
+  return (
+    <span className="min-w-0">
+      <span className="block truncate text-sm">{title}</span>
+      <span className="flex min-w-0 gap-2 text-2xs">
+        <span className="shrink-0 text-muted">{state}</span>
+        {detail && <span className="min-w-0 truncate text-faint">{detail}</span>}
+      </span>
+    </span>
+  );
 }
 
-function ReviewLine({ pr, workspace }: { pr: ReviewPr; workspace?: string }) {
-  const round = pr.latestRound;
-  const status = round ? REVIEW_STATUS[round.status] : null;
-  const tone: Tone = pr.agentRunning ? "run" : (status?.tone ?? "idle");
+function RowMeta({
+  facts,
+  at,
+  needsYou,
+}: {
+  facts: (string | null | undefined)[];
+  at: string;
+  needsYou: number;
+}) {
   return (
-    <ReviewMenu pr={pr}>
-      <Link
-        to="/w/$workspaceId/review/$prId"
-        params={{ workspaceId: pr.workspaceId, prId: pr.id }}
-        className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
-      >
-        <Rail on={pr.needsYou > 0} />
-        <span className="font-mono text-xs text-muted">#{pr.number}</span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm">{pr.title}</span>
-          <span className="flex items-center gap-1.5 text-2xs">
-            <Lamp tone={tone} />
-            <span className={toneText(tone)}>
-              {pr.agentRunning ? "Agent working" : status ? status.label : "Not reviewed yet"}
-            </span>
-            {pr.author && <span className="text-faint">by {pr.author}</span>}
-          </span>
+    <span className="flex items-center gap-3 text-2xs text-muted">
+      {facts.filter(Boolean).map((f) => (
+        <span key={f} className="max-w-28 truncate">
+          {f}
         </span>
-        <span className="flex items-center gap-2 text-2xs text-faint">
-          <WorkspaceTag name={workspace} />
-          {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
-          <span className="flex w-5 justify-end">
-            <NeedsYou count={pr.needsYou} />
-          </span>
-        </span>
-      </Link>
-    </ReviewMenu>
+      ))}
+      <span className="min-w-[4.5em] text-right whitespace-nowrap text-faint">{timeAgo(at)}</span>
+      <NeedsYou count={needsYou} />
+    </span>
   );
 }
 
@@ -211,7 +180,7 @@ function HealthColumn() {
   const refresh = useAction(() => api.refreshHealth());
   const { usage } = health;
   return (
-    <aside className="flex flex-col gap-6">
+    <aside className="flex flex-col gap-7">
       <section>
         <div className="mb-2 flex items-center gap-2">
           <h2 className="text-sm font-semibold">Plan usage</h2>
@@ -227,7 +196,7 @@ function HealthColumn() {
             <RefreshCw size={12} className={cx(refresh.pending && "animate-spin")} />
           </Button>
         </div>
-        <div className="flex flex-col gap-3.5 rounded-md border border-line bg-panel p-3">
+        <div className="flex flex-col gap-3.5 rounded-md bg-panel p-4">
           <RateLimit rateLimit={health.rateLimit} windows={usage.windows} />
           {usage.windows.map((w) => (
             <UsageBar key={w.key} window={w} />
@@ -240,8 +209,8 @@ function HealthColumn() {
         </div>
       </section>
       <section>
-        <h2 className="mb-2 text-sm font-semibold">Health</h2>
-        <dl className="flex flex-col divide-y divide-line rounded-md border border-line bg-panel text-xs">
+        <h2 className="mb-2 flex min-h-6 items-center text-sm font-semibold">Health</h2>
+        <dl className="flex flex-col divide-y divide-line/70 rounded-md bg-panel text-xs">
           <SignIn signIn={health.signIn} />
           <HealthRow
             tone={health.gh.ok ? "ok" : "err"}
@@ -271,8 +240,8 @@ function RateLimit({ rateLimit, windows }: { rateLimit: Health["rateLimit"]; win
       )}
     >
       {rejected ? "Usage limit reached" : "Close to the usage limit"}
-      {window && <span className="opacity-80"> ({window})</span>}
-      {rateLimit.resetsAt && <span className="opacity-80">, resets {timeUntil(rateLimit.resetsAt)}</span>}
+      {window && ` (${window})`}
+      {rateLimit.resetsAt && `, resets ${timeUntil(rateLimit.resetsAt)}`}
     </div>
   );
 }
@@ -300,7 +269,7 @@ function HealthRow({
   hint?: string;
 }) {
   return (
-    <div className="flex items-start gap-2.5 px-3 py-2">
+    <div className="flex items-start gap-2.5 px-4 py-2.5">
       <Lamp tone={tone} className="mt-1.5" />
       <div className="min-w-0">
         <dt className="font-medium">

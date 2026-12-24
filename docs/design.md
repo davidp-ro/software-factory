@@ -18,7 +18,7 @@ The project folder (`/Users/david/Developer/projects/software-factory`) is empty
 - **The server performs all GitHub writes** (open PR, thread replies, resolves, overview comment, reviews) through tools the agents call. That gives a ledger of our own comment IDs, which is what stops Refinement from reacting to itself, since agents post as you.
 - **PR feedback is untrusted input.** Refinement acts only on authors who are repo owner/member/collaborator or allowlisted bots, and edits to `.github/workflows/**` need approval.
 - **Max 3 agent turns at once** (setting), your own chat messages first. On a usage-limit rejection everything pauses and resumes at the reset time.
-- **Third track is named "Review"**; "Refinement" is only the third mode inside Implement.
+- **Third track is named "Review"**; "Refinement" is only a stage of an item. The first track is named "Work" in the UI; "Implement" is one of its stages, and its URLs still say `implement`.
 - Worktrees live in `~/.software-factory/worktrees/<repo>/<branch>`; drift from base is handled by merge, never rebase (auto mode blocks force pushes); daemon on `127.0.0.1:4317`.
 
 ### Verified facts the design rests on
@@ -96,7 +96,7 @@ Per-mode default model and effort are settings; each item can override model (li
 
 Factory tools (server-executed, zod-validated): `open_pr`, `pr_reply_thread`, `pr_resolve_thread`, `pr_post_overview`, `report_findings`, `propose_review`.
 
-### Implement track
+### Work track
 
 1. **Intake.** Linear ID or URL, or a description of the work, + base branch (default: repo default branch). Described work skips the prep agent and Linear: a one-shot Haiku call names it, and its branch is `<title>-<4 characters of the item id>`. The prep agent reads the issue, project, milestone, documents, attachments and comments, and returns structured context including Linear's suggested branch name.
 2. **Worktree.** `git fetch origin <base>`, then `git worktree add -b <branch> <path> origin/<base>`. The workspace's copy globs (for example `.env*`) and setup script run before the first turn, logged into the chat; failure is retryable. Linear issue -> In Progress (set only if different).
@@ -123,14 +123,14 @@ Factory tools (server-executed, zod-validated): `open_pr`, `pr_reply_thread`, `p
 ### Review track
 
 - **Inbox:** per workspace, open non-draft PRs with review requested from you or from the configured team (default `engineering`), plus PRs added by number or URL. Rows persist after you review; a re-request re-notifies.
-- **Start review (button only):** fetch `pull/<n>/head` into a detached review worktree (a ref is kept per round so force-pushed commits stay diffable). The reviewer gets a diff annotated with line labels and calls `report_findings` with `{severity, title, body, path, side, startLine, line, quotedCode}` per item. Findings show as a numbered list with code context.
-- **Chat:** you reply in natural language ("post 1, 3 and 5, soften 3, request changes"). The agent calls `propose_review({event, body, comments})`.
+- **Start review (button only):** fetch `pull/<n>/head` into a detached review worktree (a ref is kept per round so force-pushed commits stay diffable). The reviewer gets a diff annotated with line labels and calls `report_findings` with `{severity, title, body, path, side, startLine, line, quotedCode}` per item. Findings show in the thread where they were reported, as a numbered list with code context: the tool result names the round, and the UI puts that round's findings in its place.
+- **Chat:** you tick findings and **Draft review** writes the request into the message box, or you reply in natural language ("post 1, 3 and 5, soften 3, request changes"). The agent calls `propose_review({event, body, comments})`.
 - **Confirm card:** the server validates every comment against GitHub's own patch for the pinned commit, re-anchors by quoted code when a line is off, and folds what cannot be anchored into the body with a permalink. The card shows that post-repair payload, flagged where repaired. **Post** is a server action (idempotent, works even if the agent process is gone) that re-checks the head SHA and submits one atomic review. **Cancel** or a new proposal returns to chat.
 - **After posting:** **New round** resumes the session with a digest of prior findings, the diff since the last reviewed SHA, and the outcome of posted threads. **Start fresh** starts a new session with none of that.
 
 ### Overview, notifications, settings
 
-- **Overview (all workspaces):** items by mode with status (running, needs you, idle, rate limited, error) and current activity; PRs needing review; usage bars (5-hour, weekly, per-model, reset times); sign-in expiry from `claude auth status --json`. The PWA app badge shows the "needs you" count.
+- **Overview (all workspaces):** items, reviews and chats grouped by how much they need you (waiting on you, running, idle, watching PRs, reviews in progress), each with its place on the line; empty groups are hidden; usage bars (5-hour, weekly, per-model, reset times); sign-in expiry from `claude auth status --json`. The PWA app badge shows the "needs you" count.
 - **Notifications** come from the daemon, so they work with the UI closed: question asked, plan ready, approval or review confirmation pending, item paused or failed, new PR to review, usage limit hit. `terminal-notifier` when installed (click opens the item), `osascript` otherwise.
 - **Settings:** per-mode model/effort defaults, plugin denylist, concurrency cap, polling and loop-guard numbers, bot allow/ignore lists. Per workspace: repo path, review team slug, base branch, worktree root, setup script, copy globs, allow rules for test/lint/build commands.
 

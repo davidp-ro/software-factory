@@ -15,10 +15,8 @@ import { Button } from "../components/ui/button";
 import { copyText } from "../components/ui/context-menu";
 import { Disclosure } from "../components/ui/disclosure";
 import { Switch } from "../components/ui/field";
-import { Segmented } from "../components/ui/segmented";
 import { api } from "../lib/api";
 import { cx, formatCost, timeAgo, timeUntil } from "../lib/format";
-import { LOOK } from "../lib/look";
 import { toastError, useAction, useHealth, useItem, useSettings } from "../lib/queries";
 import {
   checksLabel,
@@ -77,8 +75,8 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
 
   return (
     <ItemMenu item={item}>
-      <header className="shrink-0 border-b border-line px-5 pt-3 pb-2.5 la:border-b-0 la:px-0 la:pb-0 lb:border-transparent">
-        <div className="flex items-center gap-3 la:px-5">
+      <header className="shrink-0 pt-3">
+        <div className="flex items-center gap-3 px-5">
           {item.linearKey &&
             (item.linearUrl ? (
               <ExtLink href={item.linearUrl} className="font-mono text-xs text-muted" title="Open in Linear">
@@ -87,9 +85,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
             ) : (
               <span className="font-mono text-xs text-muted">{item.linearKey}</span>
             ))}
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold la:text-lg lb:text-lg">
-            {itemTitle(item)}
-          </h1>
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{itemTitle(item)}</h1>
           <StatusText tone={status.tone} label={status.label} />
           {running && (
             <Button
@@ -106,8 +102,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
             <Archive size={13} />
           </Button>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 la:mt-1.5 la:mb-3 la:px-5">
-          {LOOK !== "line" && <ModeSwitcher item={item} running={running} />}
+        <div className="mt-1.5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-5">
           <AutoAdvance item={item} />
           <ItemModelEffort item={item} />
           <div className="flex min-w-0 grow items-center justify-end gap-3 text-2xs text-muted">
@@ -119,7 +114,7 @@ function ItemHeader({ item, running }: { item: Item; running: boolean }) {
             </span>
           </div>
         </div>
-        {LOOK === "line" && <ModeSwitcher item={item} running={running} />}
+        <ModeSwitcher item={item} running={running} />
         <ArchiveItemDialog item={item} open={archiving} onOpenChange={setArchiving} />
       </header>
     </ItemMenu>
@@ -144,59 +139,40 @@ function ModeSwitcher({ item, running }: { item: Item; running: boolean }) {
   };
 
   return (
-    <div className={LOOK === "line" ? undefined : "flex items-center gap-2"}>
-      <Popover.Root open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
-        <Popover.Anchor asChild>
-          {LOOK === "line" ? (
-            <div>
-              <LineTrack
-                line={itemLine(item)}
-                label="Stage"
-                disabled={action.pending}
-                queued={item.queuedMode ? MODES.indexOf(item.queuedMode) : undefined}
-                onPick={(i) => {
-                  const mode = MODES[i];
-                  return mode && (() => pick(mode));
-                }}
-              />
-            </div>
-          ) : (
-            <Segmented<Mode>
-              label="Stage"
-              value={item.mode}
-              onChange={pick}
-              disabled={action.pending}
-              options={MODES.map((m) => ({
-                value: m,
-                label: MODE_LABEL[m],
-                className: item.queuedMode === m ? "text-andon" : undefined,
-              }))}
-            />
-          )}
-        </Popover.Anchor>
-        <Popover.Portal>
-          <Popover.Content
-            sideOffset={6}
-            align="start"
-            className="z-50 w-72 rounded-md border border-line-strong bg-panel p-3 shadow-xl shadow-black/30"
-          >
-            <p className="text-xs">
-              Switch to <strong>{asking && MODE_LABEL[asking]}</strong> while the agent is working?
-            </p>
-            <div className="mt-3 flex gap-2">
-              <Button variant="primary" onClick={() => confirm("after_turn")}>
-                After this turn
-              </Button>
-              <Button onClick={() => confirm("now")}>Now</Button>
-            </div>
-            <p className="mt-2 text-2xs text-faint">Now interrupts the current turn.</p>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-      {item.queuedMode && LOOK !== "line" && (
-        <span className="text-2xs text-andon">Switches to {MODE_LABEL[item.queuedMode]} after this turn</span>
-      )}
-    </div>
+    <Popover.Root open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
+      <Popover.Anchor asChild>
+        <div>
+          <LineTrack
+            line={itemLine(item)}
+            label="Stage"
+            disabled={action.pending}
+            queued={item.queuedMode ? MODES.indexOf(item.queuedMode) : undefined}
+            onPick={(i) => {
+              const mode = MODES[i];
+              return mode && (() => pick(mode));
+            }}
+          />
+        </div>
+      </Popover.Anchor>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={6}
+          align="start"
+          className="z-50 w-72 rounded-md border border-line-strong bg-panel p-3 shadow-xl shadow-black/30"
+        >
+          <p className="text-xs">
+            Switch to <strong>{asking && MODE_LABEL[asking]}</strong> while the agent is working?
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button variant="primary" onClick={() => confirm("after_turn")}>
+              After this turn
+            </Button>
+            <Button onClick={() => confirm("now")}>Now</Button>
+          </div>
+          <p className="mt-2 text-2xs text-faint">Now interrupts the current turn.</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -359,12 +335,7 @@ function StatusBanner({ item }: { item: Item }) {
   const spec = bannerFor(item, health.rateLimit.resetsAt);
   if (!spec) return null;
   return (
-    <div
-      className={cx(
-        "mx-5 mt-3 flex shrink-0 items-start gap-3 rounded-md border px-3 py-2 la:mx-0 la:mt-0 la:rounded-none la:border-x-0 la:border-t-0 la:px-5 lb:border-transparent",
-        BANNER_STYLE[spec.tone],
-      )}
-    >
+    <div className={cx("flex shrink-0 items-start gap-3 border-b px-5 py-2", BANNER_STYLE[spec.tone])}>
       <Lamp tone={spec.tone} className="mt-1.5" />
       <div className="min-w-0 flex-1">
         <div className="text-xs font-semibold">{spec.title}</div>

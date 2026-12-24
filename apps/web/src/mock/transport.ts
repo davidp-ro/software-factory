@@ -19,6 +19,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
+import { findingsHeading } from "@sf/shared";
 import { ApiError, type Method, type StreamHandlers, type Transport } from "../lib/transport";
 import * as fx from "./fixtures";
 
@@ -26,7 +27,7 @@ const db = {
   workspaces: structuredClone(fx.workspaces),
   items: structuredClone(fx.items),
   reviews: structuredClone(fx.reviews),
-  chats: [] as Chat[],
+  chats: structuredClone(fx.chats),
   rounds: structuredClone(fx.rounds),
   findings: structuredClone(fx.findings),
   interactions: structuredClone(fx.interactions),
@@ -309,7 +310,7 @@ async function runReviewRound(
     text: `Review PR #${pr.number}${kind === "initial" ? "" : ` (round ${round.roundNo}, ${kind})`}.`,
     source: "factory",
   });
-  await streamReply(t, "I read the diff and the surrounding code. Two findings, listed above.", {
+  await streamReply(t, "The diff is small. I am checking how the job behaves when the save rolls back.", {
     tool: {
       name: "Bash",
       input: { command: `gh pr diff ${pr.number}` },
@@ -347,6 +348,19 @@ async function runReviewRound(
     },
   ];
   db.findings.push(...fs);
+  const toolUseId = uid("tool");
+  push(t, round.sessionId, "tool_call", {
+    toolUseId,
+    name: "mcp__factory__report_findings",
+    input: {},
+    parent: null,
+  });
+  push(t, round.sessionId, "tool_result", {
+    toolUseId,
+    content: `${findingsHeading(round.id)}\n`,
+    isError: false,
+    parent: null,
+  });
   Object.assign(round, {
     status: "findings_ready",
     summary: "Solid move to the queue. One ordering bug around transactions.",
@@ -693,6 +707,7 @@ const routes: [Method, RegExp, Handler][] = [
         baseRef: ws?.defaultBase ?? "main",
         state: "OPEN",
         reviewDecision: "REVIEW_REQUIRED",
+        worktreePath: null,
         updatedAtGh: now(),
         latestRound: null,
         agentRunning: false,

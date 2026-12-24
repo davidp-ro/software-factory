@@ -158,6 +158,12 @@ export interface Finding {
   suggestion: string | null;
 }
 
+/** The first line of a report_findings result; the thread shows that round's findings in its place. */
+export const findingsHeading = (roundId: string) => `Findings recorded for round ${roundId}.`;
+
+export const findingsRound = (toolResult: string): string | null =>
+  /^Findings recorded for round (\S+)\.\n/.exec(toolResult)?.[1] ?? null;
+
 export type AnchorStatus = "exact" | "reanchored" | "body_only";
 
 export interface DraftComment {
@@ -223,6 +229,8 @@ export interface ReviewPr {
   state: "OPEN" | "MERGED" | "CLOSED";
   /** GitHub's overall review decision for the PR. */
   reviewDecision: ReviewDecision | null;
+  /** The checkout the review agent works in, once a round has prepared it. */
+  worktreePath: string | null;
   updatedAtGh: string | null;
   latestRound: ReviewRound | null;
   /** True while a review agent is running a turn for this PR. */

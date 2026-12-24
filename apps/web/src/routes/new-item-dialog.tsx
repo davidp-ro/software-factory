@@ -97,6 +97,7 @@ export function NewItemDialog({
 
   return (
     <Dialog
+      size="lg"
       open={open}
       onOpenChange={onOpenChange}
       title="New item"
@@ -136,7 +137,8 @@ export function NewItemDialog({
           </Field>
           <Field label="Note for the agent (optional)">
             <Textarea
-              rows={2}
+              rows={5}
+              className="text-sm"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               onKeyDown={submitOnCmdEnter}
@@ -148,7 +150,8 @@ export function NewItemDialog({
         <Field label="What should the agent look into or build?">
           <Textarea
             autoFocus
-            rows={5}
+            rows={12}
+            className="text-sm"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             onKeyDown={submitOnCmdEnter}
@@ -156,41 +159,43 @@ export function NewItemDialog({
           />
         </Field>
       )}
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium">Start in</span>
-        <Segmented<StartMode>
-          label="Start in"
-          value={startIn}
-          onChange={(v) => setPicked({ ...picked, startIn: v })}
-          options={START_MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))}
-        />
-        <span className="text-2xs text-muted">{START_HINT[startIn]}</span>
-      </div>
-      <div className="flex items-start gap-3">
-        <Switch
-          label="Auto-advance"
-          checked={autoAdvance}
-          onChange={(v) => setPicked({ ...picked, autoAdvance: v })}
-        />
-        <div className="flex flex-col gap-0.5">
-          <span className="text-xs font-medium">Auto-advance</span>
-          <span className="text-2xs text-muted">
-            {autoAdvance
-              ? "Once you approve a plan, it is built, the PR opens and its feedback is handled."
-              : "Every stage waits for you: nothing is built, opened as a PR or refined until you say so."}
-          </span>
+      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium">Start in</span>
+          <Segmented<StartMode>
+            label="Start in"
+            value={startIn}
+            onChange={(v) => setPicked({ ...picked, startIn: v })}
+            options={START_MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))}
+          />
+          <span className="text-2xs text-muted">{START_HINT[startIn]}</span>
+        </div>
+        <Field label="Base branch">
+          <Select
+            mono
+            value={base}
+            onChange={setBase}
+            options={branchOptions}
+            ariaLabel="Base branch"
+            placeholder={branches.isPending ? "Loading branches" : "Pick a branch"}
+          />
+        </Field>
+        <div className="flex items-start gap-3 sm:col-span-2">
+          <Switch
+            label="Auto-advance"
+            checked={autoAdvance}
+            onChange={(v) => setPicked({ ...picked, autoAdvance: v })}
+          />
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-medium">Auto-advance</span>
+            <span className="text-2xs text-muted">
+              {autoAdvance
+                ? "Once you approve a plan, it is built, the PR opens and its feedback is handled."
+                : "Every stage waits for you: nothing is built, opened as a PR or refined until you say so."}
+            </span>
+          </div>
         </div>
       </div>
-      <Field label="Base branch">
-        <Select
-          mono
-          value={base}
-          onChange={setBase}
-          options={branchOptions}
-          ariaLabel="Base branch"
-          placeholder={branches.isPending ? "Loading branches" : "Pick a branch"}
-        />
-      </Field>
     </Dialog>
   );
 }

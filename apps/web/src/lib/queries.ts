@@ -52,6 +52,27 @@ export function useWorkspace(id: string | undefined) {
   return useBoot(useCallback((b: Bootstrap) => b.workspaces.find((w) => w.id === id), [id]));
 }
 
+/** The folder a thread's agent works in: a worktree, a PR checkout or the repository. */
+export function useThreadRoot({
+  kind,
+  id,
+}: {
+  kind: "item" | "review" | "chat" | "workspace";
+  id: string;
+}): string | null {
+  return useBoot(
+    useCallback(
+      (b: Bootstrap) => {
+        if (kind === "item") return b.items.find((i) => i.id === id)?.worktreePath ?? null;
+        if (kind === "review") return b.reviews.find((r) => r.id === id)?.worktreePath ?? null;
+        const ws = kind === "workspace" ? id : b.chats.find((c) => c.id === id)?.workspaceId;
+        return b.workspaces.find((w) => w.id === ws)?.repoPath ?? null;
+      },
+      [kind, id],
+    ),
+  );
+}
+
 export function useInteraction(id: string): Interaction | undefined {
   return useBoot(useCallback((b: Bootstrap) => b.interactions.find((i) => i.id === id), [id]));
 }

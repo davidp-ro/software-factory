@@ -35,7 +35,7 @@ export function Select({
       <S.Trigger
         aria-label={ariaLabel}
         className={cx(
-          "inline-flex min-w-0 items-center justify-between gap-1.5 rounded border border-line bg-raised text-fg hover:border-line-strong la:bg-transparent lb:border-transparent lb:hover:bg-line disabled:opacity-50 data-[placeholder]:text-faint",
+          "inline-flex min-w-0 items-center justify-between gap-1.5 rounded border border-line text-fg hover:border-line-strong disabled:opacity-50 data-[placeholder]:text-faint",
           size === "xs" ? "h-6 px-1.5 text-2xs" : "h-7 px-2 text-xs",
           mono && "font-mono",
           className,

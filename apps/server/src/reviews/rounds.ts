@@ -8,15 +8,16 @@ import {
   type SDKResultMessage,
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  DraftComment,
-  Finding,
-  InteractionResponse,
-  ReviewDetail,
-  ReviewDraft,
-  ReviewEvent,
-  ReviewPostRequest,
-  ReviewRound,
+import {
+  type DraftComment,
+  type Finding,
+  findingsHeading,
+  type InteractionResponse,
+  type ReviewDetail,
+  type ReviewDraft,
+  type ReviewEvent,
+  type ReviewPostRequest,
+  type ReviewRound,
 } from "@sf/shared";
 import { z } from "zod";
 import { registerInteractionHandler } from "../agents/interactions";
@@ -180,6 +181,12 @@ const FindingInput = z.object({
   suggestion: z.string().nullable().describe("Replacement code for a GitHub suggestion, or null"),
 });
 
+const FindingsInput = z.object({
+  summary: z.string().describe("2-5 sentences: what the PR does and your overall assessment"),
+  suggestedVerdict: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
+  findings: z.array(FindingInput),
+});
+
 const CommentInput = z.object({
   path: z.string(),
   side: z.enum(["LEFT", "RIGHT"]),
@@ -193,6 +200,57 @@ const CommentInput = z.object({
   findingOrdinal: z.number().int().nullable().describe("The finding number this comment comes from, or null"),
 });
 
+/** Stores what the current round found and returns what the agent is told. */
+export function recordFindings(
+  prId: string,
+  { summary, suggestedVerdict, findings }: z.infer<typeof FindingsInput>,
+): string {
+  const round = currentRound(prId);
+  const prior = db
+    .prepare(
+      `SELECT COALESCE(MAX(f.ordinal), 0) AS n FROM findings f JOIN review_rounds r ON r.id = f.round_id WHERE r.pr_id = ? AND r.id != ?`,
+    )
+    .get(prId, round.id) as { n: number };
+  tx(() => {
+    db.prepare("DELETE FROM findings WHERE round_id = ?").run(round.id);
+    findings.forEach((f, i) => {
+      db.prepare(
+        `INSERT INTO findings (id, round_id, ordinal, severity, title, body, path, side, start_line, line, quoted_code, suggestion, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        newId(),
+        round.id,
+        prior.n + i + 1,
+        f.severity,
+        f.title,
+        f.body,
+        f.path,
+        f.side,
+        f.startLine,
+        f.line,
+        f.quotedCode,
+        f.suggestion,
+        now(),
+      );
+    });
+  });
+  const pr = getPrRow(prId);
+  updatePr(prId, { last_reviewed_sha: round.headSha });
+  updateRound(round.id, {
+    status: "findings_ready",
+    summary,
+    suggested_verdict: suggestedVerdict,
+    error: null,
+  });
+  notify(
+    `Review ready: #${pr.number}`,
+    `${findings.length} finding(s), suggested ${suggestedVerdict.toLowerCase().replace("_", " ")}`,
+    threadPath(reviewThread(prId)),
+  );
+  const numbered = findings.map((f, i) => `#${prior.n + i + 1} ${f.title}`).join("\n");
+  return `${findingsHeading(round.id)}\n${numbered || "No findings."}\n\nRefer to them by these numbers. The user sees the summary and every finding in full right here, so do not repeat them. Stop now and wait for the user.`;
+}
+
 function reviewTools(session: SessionRow) {
   const prId = prIdOf(session);
   return createSdkMcpServer({
@@ -202,59 +260,8 @@ function reviewTools(session: SessionRow) {
       tool(
         "report_findings",
         "Record the findings of this review round for the user. Call once when the review is complete, then stop.",
-        {
-          summary: z.string().describe("2-5 sentences: what the PR does and your overall assessment"),
-          suggestedVerdict: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
-          findings: z.array(FindingInput),
-        },
-        async ({ summary, suggestedVerdict, findings }) => {
-          const round = currentRound(prId);
-          const prior = db
-            .prepare(
-              `SELECT COALESCE(MAX(f.ordinal), 0) AS n FROM findings f JOIN review_rounds r ON r.id = f.round_id WHERE r.pr_id = ? AND r.id != ?`,
-            )
-            .get(prId, round.id) as { n: number };
-          tx(() => {
-            db.prepare("DELETE FROM findings WHERE round_id = ?").run(round.id);
-            findings.forEach((f, i) => {
-              db.prepare(
-                `INSERT INTO findings (id, round_id, ordinal, severity, title, body, path, side, start_line, line, quoted_code, suggestion, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              ).run(
-                newId(),
-                round.id,
-                prior.n + i + 1,
-                f.severity,
-                f.title,
-                f.body,
-                f.path,
-                f.side,
-                f.startLine,
-                f.line,
-                f.quotedCode,
-                f.suggestion,
-                now(),
-              );
-            });
-          });
-          const pr = getPrRow(prId);
-          updatePr(prId, { last_reviewed_sha: round.headSha });
-          updateRound(round.id, {
-            status: "findings_ready",
-            summary,
-            suggested_verdict: suggestedVerdict,
-            error: null,
-          });
-          notify(
-            `Review ready: #${pr.number}`,
-            `${findings.length} finding(s), suggested ${suggestedVerdict.toLowerCase().replace("_", " ")}`,
-            threadPath(reviewThread(prId)),
-          );
-          const numbered = findings.map((f, i) => `#${prior.n + i + 1} ${f.title}`).join("\n");
-          return text(
-            `Recorded ${findings.length} findings:\n${numbered}\n\nRefer to them by these numbers. Stop now and wait for the user.`,
-          );
-        },
+        FindingsInput.shape,
+        async (report) => text(recordFindings(prId, report)),
       ),
       tool(
         "propose_review",

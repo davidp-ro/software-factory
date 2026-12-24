@@ -493,6 +493,11 @@ export function listFindings(prId: string): Finding[] {
   }));
 }
 
+function sessionCwd(id: string): string | null {
+  const row = db.prepare("SELECT cwd FROM sessions WHERE id = ?").get(id) as { cwd: string } | undefined;
+  return row?.cwd ?? null;
+}
+
 export function mapReviewPr(r: PrRow, agentRunning: boolean): ReviewPr {
   const thread = reviewThread(r.id);
   return {
@@ -511,6 +516,7 @@ export function mapReviewPr(r: PrRow, agentRunning: boolean): ReviewPr {
     baseRef: r.base_ref,
     state: r.state,
     reviewDecision: (r.review_decision as ReviewDecision | null) ?? null,
+    worktreePath: r.review_session_id ? sessionCwd(r.review_session_id) : null,
     updatedAtGh: r.updated_at_gh,
     latestRound: latestRound(r.id),
     agentRunning,

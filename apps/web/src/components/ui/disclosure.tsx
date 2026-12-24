@@ -24,10 +24,7 @@ export function Disclosure({
     <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
-      className={cx(
-        "rounded-md border border-line bg-panel la:rounded-[3px] lb:border-transparent lb:bg-sunken",
-        className,
-      )}
+      className={cx("rounded-md border border-line bg-panel", className)}
     >
       <Collapsible.Trigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-raised/60">
         <ChevronRight
@@ -38,9 +35,7 @@ export function Disclosure({
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{title}</span>
         {meta && <span className="shrink-0 text-2xs text-muted">{meta}</span>}
       </Collapsible.Trigger>
-      <Collapsible.Content className="border-t border-line px-3 py-3 lb:border-t-0 lb:pt-1">
-        {children}
-      </Collapsible.Content>
+      <Collapsible.Content className="border-t border-line px-3 py-3">{children}</Collapsible.Content>
     </Collapsible.Root>
   );
 }

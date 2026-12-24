@@ -1,4 +1,5 @@
 import type {
+  Chat,
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
@@ -12,10 +13,11 @@ import type {
   ReviewPr,
   ReviewRound,
   Settings,
+  StartResult,
   ThreadId,
   Workspace,
 } from "@sf/shared";
-import { DEFAULT_APPEARANCE } from "@sf/shared";
+import { DEFAULT_APPEARANCE, findingsHeading } from "@sf/shared";
 
 const NOW = Date.now();
 export const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -190,6 +192,9 @@ const planBilling = `## Plan: usage history on /account/billing
 
 Out of scope: PDF export, per-seat breakdown.`;
 
+/** Like the server: a stop the user has to deal with counts even when nothing was asked. */
+const STOPPED: Item["status"][] = ["intake_failed", "setup_failed", "paused", "interrupted", "error"];
+
 function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | "status">): Item {
   const slug = partial.linearKey?.toLowerCase() ?? partial.id;
   return {
@@ -211,7 +216,7 @@ function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | 
     planApprovedAt: null,
     pr: null,
     activity: null,
-    needsYou: 0,
+    needsYou: STOPPED.includes(partial.status) ? 1 : 0,
     costUsd: 0,
     createdAt: ago(600),
     updatedAt: ago(30),
@@ -1368,6 +1373,7 @@ export const findings: Finding[] = findings1296;
 function review(partial: Partial<ReviewPr> & Pick<ReviewPr, "id" | "number" | "title">): ReviewPr {
   return {
     workspaceId: "ws_web",
+    worktreePath: `/Users/david/.software-factory/worktrees/web/review-pr-${partial.number}`,
     thread: `review:${partial.id}`,
     url: `https://github.com/acme/web/pull/${partial.number}`,
     author: null,
@@ -1450,6 +1456,7 @@ export const reviews: ReviewPr[] = [
 // PR #1296: review thread with a pending review_post confirmation
 {
   const t: ThreadId = "review:pr_1296";
+  const REVIEW_1296 = reviews.find((r) => r.id === "pr_1296")!.worktreePath;
   const draftReq = {
     roundId: "rd_1296_2",
     prUrl: "https://github.com/acme/web/pull/1296",
@@ -1548,7 +1555,7 @@ export const reviews: ReviewPr[] = [
       {
         toolUseId: "tr_2",
         name: "Read",
-        input: { file_path: "app/serializers/project_serializer.rb" },
+        input: { file_path: `${REVIEW_1296}/app/serializers/project_serializer.rb` },
         parent: null,
       },
       23,
@@ -1568,11 +1575,15 @@ export const reviews: ReviewPr[] = [
     ev(
       t,
       R,
-      "assistant_text",
-      {
-        text: "Five findings for round 2. The blocker is the `include=owner` path; details in the findings list above.",
-        parent: null,
-      },
+      "tool_call",
+      { toolUseId: "tr_3", name: "mcp__factory__report_findings", input: {}, parent: null },
+      20,
+    ),
+    ev(
+      t,
+      R,
+      "tool_result",
+      { toolUseId: "tr_3", content: `${findingsHeading("rd_1296_2")}\n`, isError: false, parent: null },
       20,
     ),
     ev(
@@ -1700,3 +1711,142 @@ export const reviews: ReviewPr[] = [
 }
 
 for (const r of reviews) events[r.thread] ??= [];
+
+function chat(partial: Partial<Chat> & Pick<Chat, "id" | "title">): Chat {
+  return {
+    workspaceId: "ws_web",
+    thread: `chat:${partial.id}`,
+    model: null,
+    effort: null,
+    agentRunning: false,
+    activity: null,
+    needsYou: 0,
+    createdAt: ago(60 * 24),
+    updatedAt: ago(60 * 20),
+    archivedAt: null,
+    ...partial,
+  };
+}
+
+export const chats: Chat[] = [
+  chat({ id: "ch_1", title: "Safari export bug", createdAt: ago(16), updatedAt: ago(12) }),
+  chat({ id: "ch_2", title: "Where org memberships are cached" }),
+  chat({ id: "ch_3", title: "What is left for the billing release", updatedAt: ago(60 * 44) }),
+];
+
+{
+  const t: ThreadId = "chat:ch_1";
+  const S = "chat_1";
+  const started: StartResult[] = [
+    {
+      ref: "described",
+      kind: "item",
+      status: "started",
+      id: "it_501",
+      label: "Export button dead in Safari",
+      message: "Discuss, auto-advance off",
+    },
+  ];
+  const repo = workspaces.find((w) => w.id === "ws_web")!.repoPath;
+  events[t] = [
+    ev(
+      t,
+      S,
+      "user_text",
+      { text: "Did anything about the CSV export change in the last two weeks?", source: "user" },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_1",
+        name: "Bash",
+        input: { command: `git -C ${repo} log --since=2.weeks --oneline -- src/export` },
+        parent: null,
+      },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      {
+        toolUseId: "tc_1",
+        content: "4be19d2 Stream large CSV exports",
+        isError: false,
+        parent: null,
+      },
+      16,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_2",
+        name: "Read",
+        input: { file_path: `${repo}/src/export/download.ts` },
+        parent: null,
+      },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      { toolUseId: "tc_2", content: "export async function download() {}", isError: false, parent: null },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "One commit: `4be19d2`, *Stream large CSV exports*. The download now goes through `showSaveFilePicker` in `src/export/download.ts`, which Safari does not support.",
+        parent: null,
+      },
+      15,
+    ),
+    ev(
+      t,
+      S,
+      "user_text",
+      {
+        text: "That would explain the dead button in Safari. Look into it, but don't change anything yet.",
+        source: "user",
+      },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "tc_3",
+        name: "mcp__factory__start_implementation",
+        input: { description: exportQuestion, startIn: "discuss" },
+        parent: null,
+      },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      { toolUseId: "tc_3", content: JSON.stringify({ results: started }), isError: false, parent: null },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "Started in Discuss, so it only investigates. It stops there until you move it on.",
+        parent: null,
+      },
+      12,
+    ),
+  ];
+}

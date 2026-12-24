@@ -189,7 +189,7 @@ export function ReviewToolbar({
 
   const filtered = isFiltered(view, query);
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-line px-3 py-2 la:border-transparent la:pt-0 lb:border-transparent lb:pt-0">
+    <div className="flex shrink-0 flex-col gap-1.5 pr-3 pb-2 pl-5">
       <div className="grid grid-cols-3 gap-1.5">
         <div className="relative col-span-2 min-w-0">
           <Search
@@ -209,7 +209,7 @@ export function ReviewToolbar({
             placeholder="Search PRs  ( / )"
             title="Matches the number, title, author or branch"
             aria-label="Search pull requests"
-            className="h-6 pr-6 pl-6 lb:border-transparent lb:bg-raised"
+            className="h-6! pr-6 pl-6"
           />
           {query && (
             <button

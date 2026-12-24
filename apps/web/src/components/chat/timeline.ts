@@ -1,4 +1,4 @@
-import type { ChatEvent } from "@sf/shared";
+import { type ChatEvent, findingsRound } from "@sf/shared";
 
 export type ToolCallEvent = Extract<ChatEvent, { kind: "tool_call" }>;
 export type ToolResultEvent = Extract<ChatEvent, { kind: "tool_result" }>;
@@ -71,6 +71,22 @@ export function buildTimeline(events: ChatEvent[]): TimelineNode[] {
   };
 
   return build(roots);
+}
+
+/** Where each round's findings go: the tool call that reported them last. */
+export function findingsPlaces(events: ChatEvent[]): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const e of events) {
+    if (e.kind !== "tool_result" || e.payload.isError) continue;
+    const round = findingsRound(e.payload.content);
+    if (round) places.set(round, e.payload.toolUseId);
+  }
+  return places;
+}
+
+/** Shortens paths inside the thread's checkout to where they are in it. */
+export function inCheckout(text: string, root: string | null): string {
+  return root ? text.replaceAll(`${root}/`, "").replaceAll(root, ".") : text;
 }
 
 function str(v: unknown): string {

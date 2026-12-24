@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-const ground = "#15171b";
+const ground = "#161b19";
 const filled = { padding: 0.12, resizeOptions: { background: ground } };
 
 export default defineConfig({

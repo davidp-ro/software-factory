@@ -14,37 +14,57 @@ import {
   TriangleAlert,
   Wrench,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { cx, formatCost, formatDuration } from "../../lib/format";
 import type { Delta } from "../../lib/live";
-import { LOOK } from "../../lib/look";
+import { useThreadRoot } from "../../lib/queries";
 import { MODE_LABEL } from "../../lib/status";
+import { FindingsAt } from "../findings";
 import { InteractionCard } from "../interactions/interaction-card";
 import { Markdown } from "../markdown";
 import { copy, fileEntries, type OpenTarget, threadTarget } from "../menus";
 import { Spinner } from "../ui/bits";
 import { ContextMenu, type MenuEntry } from "../ui/context-menu";
 import { parseStartResults, START_TOOLS, StartCard } from "./start-card";
-import { isSubagentTool, type TimelineNode, toolLabel, toolSummary } from "./timeline";
+import {
+  findingsPlaces,
+  inCheckout,
+  isSubagentTool,
+  type TimelineNode,
+  toolLabel,
+  toolSummary,
+} from "./timeline";
 
 interface Ctx {
   deltas: Delta[];
   running: boolean;
   target: OpenTarget;
+  /** The folder the agent works in. */
+  root: string | null;
+  /** Tool calls that show the findings of a round instead, by tool use id. */
+  findings: Map<string, string>;
 }
 
 export function TimelineView({
   thread,
+  events,
   nodes,
   deltas,
   running,
 }: {
   thread: ThreadId;
+  events: ChatEvent[];
   nodes: TimelineNode[];
   deltas: Delta[];
   running: boolean;
 }) {
-  const ctx = { deltas, running, target: threadTarget(thread) };
+  const target = threadTarget(thread);
+  const root = useThreadRoot(target);
+  const places = useMemo(
+    () => new Map([...findingsPlaces(events)].map(([round, call]) => [call, round])),
+    [events],
+  );
+  const ctx = { deltas, running, target, root, findings: places };
   return (
     <div className="flex flex-col gap-3">
       <NodeList nodes={nodes} ctx={ctx} />
@@ -53,9 +73,9 @@ export function TimelineView({
   );
 }
 
-/** Subagents and started work get their own block; other tool calls group together. */
-function isPlainTool(n: TimelineNode | undefined): boolean {
-  if (n?.type !== "tool") return false;
+/** Subagents, findings and started work get their own block; other tool calls group together. */
+function isPlainTool(n: TimelineNode | undefined, ctx: Ctx): boolean {
+  if (n?.type !== "tool" || ctx.findings.has(n.toolUseId)) return false;
   const name = n.call?.payload.name ?? "";
   return !isSubagentTool(name) && !START_TOOLS.has(name);
 }
@@ -64,17 +84,15 @@ function isPlainTool(n: TimelineNode | undefined): boolean {
 function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
   const groups: TimelineNode[][] = [];
   for (const n of nodes) {
-    const plainTool = isPlainTool(n);
+    const plainTool = isPlainTool(n, ctx);
     const last = groups.at(-1);
-    const lastIsTools = isPlainTool(last?.[0]);
+    const lastIsTools = isPlainTool(last?.[0], ctx);
     if (plainTool && last && lastIsTools) last.push(n);
     else groups.push([n]);
   }
   return groups.map((g) =>
     g.length === 1 ? (
       <NodeView key={g[0]!.key} node={g[0]!} ctx={ctx} />
-    ) : LOOK === "quiet" ? (
-      <ToolGroup key={g[0]!.key} nodes={g} ctx={ctx} />
     ) : (
       <div key={g[0]!.key} className="flex flex-col">
         {g.map((n) => (
@@ -85,62 +103,10 @@ function NodeList({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
   );
 }
 
-const STEP_KIND: Record<string, string> = {
-  Bash: "ran",
-  Read: "read",
-  Write: "edited",
-  Edit: "edited",
-  MultiEdit: "edited",
-  NotebookEdit: "edited",
-  Grep: "searched",
-  Glob: "searched",
-};
-const STEP_TEXT: Record<string, (n: number) => string> = {
-  read: (n) => `read ${n === 1 ? "a file" : `${n} files`}`,
-  searched: (n) => (n === 1 ? "searched once" : `searched ${n} times`),
-  edited: (n) => `made ${n === 1 ? "an edit" : `${n} edits`}`,
-  ran: (n) => `ran ${n === 1 ? "a command" : `${n} commands`}`,
-  other: (n) => `used ${n === 1 ? "a tool" : `${n} tools`}`,
-};
-
-/** A run of tool calls as one sentence, with the calls behind it. */
-function ToolGroup({ nodes, ctx }: { nodes: TimelineNode[]; ctx: Ctx }) {
-  const [open, setOpen] = useState(false);
-  const tools = nodes.filter((n) => n.type === "tool");
-  const counts = new Map<string, number>();
-  for (const n of tools) {
-    const kind = STEP_KIND[n.call?.payload.name ?? ""] ?? "other";
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  }
-  const text = [...counts].map(([kind, n]) => STEP_TEXT[kind]!(n)).join(", ");
-  const failed = tools.filter((n) => n.result?.payload.isError).length;
-  const pending = ctx.running && tools.some((n) => !n.result);
-  return (
-    <div className="text-xs">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="flex items-center gap-1.5 text-muted hover:text-fg"
-      >
-        <span>{text.charAt(0).toUpperCase() + text.slice(1)}</span>
-        {failed > 0 && <span className="text-err">{failed} failed</span>}
-        {pending && <Spinner className="text-run" />}
-        <ChevronRight size={12} className={cx("text-faint transition-transform", open && "rotate-90")} />
-      </button>
-      {open && (
-        <div className="mt-1 flex flex-col">
-          {nodes.map((n) => (
-            <NodeView key={n.key} node={n} ctx={ctx} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function NodeView({ node, ctx }: { node: TimelineNode; ctx: Ctx }) {
   if (node.type === "tool") {
+    const round = ctx.findings.get(node.toolUseId);
+    if (round && ctx.target.kind === "review") return <FindingsAt prId={ctx.target.id} roundId={round} />;
     const name = node.call?.payload.name ?? "";
     if (START_TOOLS.has(name) && !node.result?.payload.isError) {
       const content = node.result?.payload.content;
@@ -172,7 +138,7 @@ function EventRow({ event }: { event: ChatEvent }) {
       return event.payload.source === "user" ? (
         <div className="flex justify-end">
           <ContextMenu items={[copy("Copy message", event.payload.text, "message")]}>
-            <div className="max-w-[82%] rounded-lg rounded-br-sm border border-line bg-raised px-3 py-2 text-sm la:rounded-[3px] la:border-transparent lb:border-transparent">
+            <div className="max-w-[82%] rounded-md bg-raised px-3 py-2 text-sm">
               <Markdown text={event.payload.text} />
             </div>
           </ContextMenu>
@@ -222,17 +188,16 @@ function EventRow({ event }: { event: ChatEvent }) {
 function SystemRow({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cx("flex items-center gap-2 text-2xs text-muted", className)}>
-      <span className="h-px w-3 bg-line-strong la:hidden lb:hidden" />
       <span className="flex flex-wrap items-center gap-x-2">{children}</span>
     </div>
   );
 }
 
 function FactoryMessage({ text }: { text: string }) {
-  const long = text.length > (LOOK === "now" ? 480 : 120);
+  const long = text.length > 120;
   const [open, setOpen] = useState(!long);
   return (
-    <div className="rounded-md border border-dashed border-line-strong px-3 py-2 text-xs text-muted la:rounded-[3px] la:border-0 la:bg-sunken lb:border-0 lb:p-0">
+    <div className="rounded-md bg-sunken px-3 py-2 text-xs text-muted">
       <div className="mb-1 flex items-center gap-2 text-2xs text-faint">
         <span>Sent by the factory</span>
         {long && (
@@ -241,7 +206,7 @@ function FactoryMessage({ text }: { text: string }) {
           </button>
         )}
       </div>
-      <div className={cx(!open && "line-clamp-4 la:line-clamp-2 lb:line-clamp-2")}>
+      <div className={cx(!open && "line-clamp-2")}>
         <Markdown text={text} />
       </div>
     </div>
@@ -272,14 +237,12 @@ function ResultRow({ payload: p }: { payload: Extract<ChatEvent, { kind: "result
   return (
     <div className="flex flex-col gap-1 py-1">
       <div className={cx("flex items-center gap-3 text-2xs", p.isError ? "text-err" : "text-faint")}>
-        <span className={cx("h-px flex-1 la:hidden lb:hidden", p.isError ? "bg-err/40" : "bg-line")} />
         <span>{p.isError ? `Turn failed: ${p.terminalReason ?? p.subtype}` : "Turn finished"}</span>
         {stats.map((s) => (
           <span key={s} className="font-mono">
             {s}
           </span>
         ))}
-        <span className={cx("h-px flex-1 la:hidden lb:hidden", p.isError ? "bg-err/40" : "bg-line")} />
       </div>
       {p.errors.length > 0 && (
         <ul className="mx-auto max-w-[90%] rounded border border-err/30 bg-err-tint px-3 py-1.5 font-mono text-2xs text-err">
@@ -396,21 +359,26 @@ function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>;
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           className={cx(
-            "group flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raised la:-ml-[22px] la:w-[calc(100%+22px)] la:py-0.5",
-            subagent && "px-2.5 py-1.5",
+            "group flex min-w-0 items-center gap-2 rounded text-left hover:bg-raised",
+            // The chevron hangs in the margin, so the icons line up with the text.
+            subagent ? "w-full px-2.5 py-1.5" : "-ml-[26px] w-[calc(100%+26px)] px-1.5 py-0.5",
           )}
         >
           <ChevronRight
             size={12}
             className={cx(
-              "shrink-0 text-faint transition-transform la:opacity-0 la:group-hover:opacity-100 la:group-focus-visible:opacity-100",
-              open && "rotate-90 la:opacity-100",
+              "shrink-0 text-faint transition-transform",
+              open
+                ? "rotate-90"
+                : !subagent && "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
             )}
           />
           <Icon size={13} className={cx("shrink-0", result?.isError ? "text-err" : "text-muted")} />
           <span className="shrink-0 font-medium text-fg">{label.name}</span>
           {label.server && <span className="shrink-0 text-faint">{label.server}</span>}
-          <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">{summary}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">
+            {inCheckout(summary, ctx.root)}
+          </span>
           {subagent && node.children.length > 0 && (
             <span className="shrink-0 text-2xs text-faint">{node.children.length} steps</span>
           )}
@@ -419,7 +387,7 @@ function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>;
         </button>
       </ContextMenu>
       {open && (
-        <div className={cx("mt-1 mb-1 flex flex-col gap-2", subagent ? "px-3 pb-2" : "ml-[30px]")}>
+        <div className={cx("mt-1 mb-1 flex flex-col gap-2", subagent ? "px-3 pb-2" : "ml-[21px]")}>
           {!subagent && node.call && <CodeBlock label="Input">{json(node.call.payload.input)}</CodeBlock>}
           {subagent && (
             <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
@@ -433,7 +401,7 @@ function ToolRow({ node, ctx }: { node: Extract<TimelineNode, { type: "tool" }>;
               {!full && content.length > RESULT_PREVIEW && (
                 <button
                   type="button"
-                  className="mt-1 block text-impl hover:underline"
+                  className="mt-1 block text-focus hover:underline"
                   onClick={() => setFull(true)}
                 >
                   Show {content.length - RESULT_PREVIEW} more characters

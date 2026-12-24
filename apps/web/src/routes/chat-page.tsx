@@ -41,9 +41,9 @@ function ChatHeader({ chat }: { chat: Chat }) {
 
   return (
     <ChatMenu chat={chat}>
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
+      <header className="flex h-12 shrink-0 items-center gap-3 px-5">
         <h1
-          className="min-w-0 flex-1 truncate text-sm font-semibold"
+          className="min-w-0 flex-1 truncate text-lg font-semibold"
           title={`Started ${formatDateTime(chat.createdAt)}`}
         >
           {chat.title}
