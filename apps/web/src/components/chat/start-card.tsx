@@ -39,18 +39,23 @@ export function StartCard({
     <div className="rounded-md border border-line bg-panel text-xs">
       <div className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-muted">
         <Icon size={13} />
-        <span className="font-medium text-fg">{reviews ? "Reviews" : "Implementation"}</span>
+        <span className="font-medium text-fg">{reviews ? "Reviews" : "Work"}</span>
         {pending && <Spinner className="ml-auto text-run" />}
       </div>
       {results.map((r) => {
         const s = STATUS[r.status];
-        const label = <span className="font-mono text-fg">{r.label}</span>;
+        const isRef = !/\s/.test(r.label);
+        const label = <span className={cx("truncate text-fg", isRef && "font-mono")}>{r.label}</span>;
         return (
           <div key={`${r.kind}:${r.ref}`} className="flex items-center gap-2 px-3 py-1.5">
             <Lamp tone={s.tone} />
             {r.id ? (
               r.kind === "item" ? (
-                <Link to="/implement/$itemId" params={{ itemId: r.id }} className="hover:underline">
+                <Link
+                  to="/implement/$itemId"
+                  params={{ itemId: r.id }}
+                  className="min-w-0 truncate hover:underline"
+                >
                   {label}
                 </Link>
               ) : (
@@ -61,7 +66,9 @@ export function StartCard({
             ) : (
               label
             )}
-            <span className={cx(r.status === "failed" ? "text-err" : "text-muted")}>{s.text}</span>
+            <span className={cx("shrink-0", r.status === "failed" ? "text-err" : "text-muted")}>
+              {s.text}
+            </span>
             {r.message && <span className="min-w-0 truncate text-faint">{r.message}</span>}
           </div>
         );

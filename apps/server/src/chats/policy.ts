@@ -32,9 +32,9 @@ export function chatPolicy(
     const kind = toolName.endsWith("start_reviews") ? "pr" : "issue";
     const refs =
       kind === "pr" ? (Array.isArray(input.prs) ? input.prs.map(String) : []) : [String(input.linear ?? "")];
-    // A custom base branch is the user's call too
-    const base = typeof input.baseBranch === "string" && input.baseBranch.trim() !== "";
-    if (refs.length === 0 || base) return null;
+    // Work in the agent's own words, or on another base branch, is for the user to confirm.
+    const given = (v: unknown) => typeof v === "string" && v.trim() !== "";
+    if (refs.length === 0 || given(input.baseBranch) || given(input.description)) return null;
     const said = userSaid();
     return refs.every((r) => namedByUser(kind, r, said)) ? allow : null;
   }

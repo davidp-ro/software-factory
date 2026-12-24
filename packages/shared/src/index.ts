@@ -3,7 +3,8 @@ import { z } from "zod";
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-export const MODES = ["planning", "implement", "refinement"] as const;
+/** The stages of an item, in order. Discuss is for questions and investigation, and never moves on by itself. */
+export const MODES = ["discuss", "planning", "implement", "refinement"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type ItemStatus =
@@ -93,13 +94,18 @@ export interface Item {
   id: string;
   workspaceId: string;
   thread: ThreadId;
-  linearKey: string;
+  /** Null for work described by the user instead of a ticket. */
+  linearKey: string | null;
   linearUrl: string | null;
   title: string | null;
+  /** What the user wrote when starting it: the work itself, or a note next to the ticket. */
+  description: string | null;
   mode: Mode;
   status: ItemStatus;
   statusReason: string | null;
   queuedMode: Mode | null;
+  /** Whether the item moves on to the next stage by itself. */
+  autoAdvance: boolean;
   baseBranch: string;
   branch: string | null;
   worktreePath: string | null;
@@ -118,6 +124,10 @@ export interface Item {
   updatedAt: string;
   archivedAt: string | null;
 }
+
+/** What to call an item in a sentence: its issue key, or its title when it has no ticket. */
+export const itemLabel = (item: Pick<Item, "linearKey" | "title">): string =>
+  item.linearKey ?? item.title ?? "Untitled work";
 
 export type ReviewStatus =
   | "preparing"
@@ -311,7 +321,8 @@ export const ToolApprovalResponse = z.object({
 });
 export const PlanApprovalResponse = z.object({
   kind: z.literal("plan_approval"),
-  decision: z.enum(["approve", "feedback"]),
+  /** `approve_only` saves the plan without implementing it. */
+  decision: z.enum(["approve", "approve_only", "feedback"]),
   feedback: z.string().optional(),
 });
 export const ReviewPostResponse = z.object({
@@ -439,6 +450,7 @@ export interface Settings {
   userName: string;
   defaults: {
     prep: RoleDefaults;
+    discuss: RoleDefaults;
     planning: RoleDefaults;
     implement: RoleDefaults;
     refinement: RoleDefaults;
@@ -512,14 +524,26 @@ export const UpdateWorkspaceBody = z.object({
   allowRules: z.array(z.string()).optional(),
   linearStatusMap: z.object({ started: z.string(), review: z.string() }).optional(),
 });
-export const CreateItemBody = z.object({
-  workspaceId: z.string(),
-  linear: z.string().min(1),
-  baseBranch: z.string().optional(),
-});
+export const START_MODES = ["discuss", "planning"] as const;
+export type StartMode = (typeof START_MODES)[number];
+
+/** A ticket, described work, or a ticket with a note. */
+export const CreateItemBody = z
+  .object({
+    workspaceId: z.string(),
+    linear: z.string().trim().min(1).optional(),
+    description: z.string().trim().min(1).optional(),
+    /** Left out, a ticket starts in Planning and described work in Discuss. */
+    startIn: z.enum(START_MODES).optional(),
+    /** Left out, it is on for a ticket and off for described work. */
+    autoAdvance: z.boolean().optional(),
+    baseBranch: z.string().optional(),
+  })
+  .refine((b) => b.linear || b.description, { message: "Give a Linear issue or describe the work" });
 export const UpdateItemBody = z.object({
   model: z.string().optional(),
   effort: z.enum(EFFORTS).optional(),
+  autoAdvance: z.boolean().optional(),
 });
 export const SwitchModeBody = z.object({ mode: z.enum(MODES), when: z.enum(["now", "after_turn"]) });
 export const SendMessageBody = z.object({ text: z.string().min(1) });
@@ -528,7 +552,7 @@ export const AddReviewBody = z.object({ workspaceId: z.string(), pr: z.string().
 export const StartReviewBody = z.object({ superpowers: z.boolean().optional() });
 export const NewRoundBody = z.object({ fresh: z.boolean(), superpowers: z.boolean().optional() });
 export const CreateChatBody = z.object({ workspaceId: z.string(), text: z.string().min(1) });
-export const UpdateChatBody = UpdateItemBody;
+export const UpdateChatBody = UpdateItemBody.omit({ autoAdvance: true });
 export const OpenBody = z.object({
   target: z.object({ kind: z.enum(["item", "review", "chat", "workspace"]), id: z.string() }),
   app: z.enum(["vscode", "finder", "terminal"]),

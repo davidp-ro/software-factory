@@ -6,7 +6,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { isRateLimited } from "../agents/limits";
-import { refinementContract } from "../agents/prompts";
+import { refinementContract, workName } from "../agents/prompts";
 import { agentEvents, createSession, registerRole, type SessionRow, supervisor } from "../agents/supervisor";
 import { voiceError } from "../agents/voice";
 import { db, tx } from "../db";
@@ -39,6 +39,7 @@ import {
   notice,
   type PrRow,
   pendingInteractions,
+  rowLabel,
   updateItem,
   userName,
 } from "../store";
@@ -343,7 +344,10 @@ export function ingest(pr: PrRow, snap: PrSnapshot): { added: number; checks: Ch
 
 export function ensureRefinementSession(item: ItemRow): string {
   if (item.refinement_session_id) return item.refinement_session_id;
-  const d = getSettings().defaults.refinement;
+  const stage = getSettings().defaults.refinement;
+  const d = item.agent_by_hand
+    ? { model: item.model ?? stage.model, effort: item.effort ?? stage.effort }
+    : stage;
   const session = createSession({
     id: newId(),
     thread: itemThread(item.id),
@@ -362,7 +366,7 @@ async function seedContext(item: ItemRow, pr: PrRow): Promise<string> {
   const stat = await git(item.worktree_path!, ["diff", "--stat", `origin/${item.base_branch}...HEAD`]).catch(
     () => "",
   );
-  return `You are taking over PR ${pr.url} (branch \`${item.branch}\`, base \`${item.base_branch}\`) for Linear issue ${item.linear_key}${item.title ? `: ${item.title}` : ""}.
+  return `You are taking over PR ${pr.url} (branch \`${item.branch}\`, base \`${item.base_branch}\`) for ${workName(item)}.
 
 ${item.plan_md ? `## Approved plan\n${item.plan_md}\n` : ""}
 ## Changes on the branch
@@ -389,7 +393,7 @@ function trailingBotOnlyBatches(prId: string): number {
 function escalate(item: ItemRow, reason: string) {
   updateItem(item.id, { status: "waiting_user", status_reason: reason });
   notice(itemThread(item.id), "warn", reason);
-  notify(`${item.linear_key} needs you`, reason, threadPath(itemThread(item.id)));
+  notify(`${rowLabel(item)} needs you`, reason, threadPath(itemThread(item.id)));
 }
 
 /** Opens/extends the batch for new feedback and dispatches it when the window closes. */
@@ -504,7 +508,7 @@ async function dispatch(item: ItemRow, pr: PrRow, batch: BatchRow) {
       status_reason: `Paused after ${s.guards.maxBotOnlyBatches} bot-only feedback rounds. Review the PR and send a message to continue.`,
     });
     notify(
-      `${item.linear_key} paused`,
+      `${rowLabel(item)} paused`,
       "Bots keep commenting; the refinement loop is waiting for you.",
       threadPath(itemThread(item.id)),
     );

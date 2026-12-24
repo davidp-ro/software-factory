@@ -289,7 +289,8 @@ class AgentSession {
         input,
         summary,
         reason: reason || null,
-        canAlwaysAllow: (opts.suggestions?.length ?? 0) > 0,
+        // The factory's own tools only ask when this particular use needs the user.
+        canAlwaysAllow: !toolName.startsWith("mcp__factory__") && (opts.suggestions?.length ?? 0) > 0,
       };
     }
     const rec = createInteraction({

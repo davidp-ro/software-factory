@@ -19,6 +19,7 @@ import {
   publishItem,
   publishReview,
   reviewThread,
+  rowLabel,
   updateItem,
   updatePr,
 } from "../store";
@@ -264,13 +265,13 @@ async function onPrClosed(item: ItemRow, pr: PrRow, merged: boolean) {
     if (item.status === "done_merged") return;
     updateItem(item.id, { status: "done_merged", status_reason: null });
     notice(thread, "info", `PR merged: ${pr.url}`);
-    notify(`${item.linear_key} merged`, pr.title, threadPath(thread));
+    notify(`${rowLabel(item)} merged`, pr.title, threadPath(thread));
     if (item.worktree_path) enqueueJob("worktree_cleanup", { itemId: item.id });
   } else {
     if (item.status === "closed_unmerged") return;
     updateItem(item.id, { status: "closed_unmerged", status_reason: "The PR was closed without merging" });
     notice(thread, "warn", `PR closed without merging: ${pr.url}`);
-    notify(`${item.linear_key}: PR closed`, pr.title, threadPath(thread));
+    notify(`${rowLabel(item)}: PR closed`, pr.title, threadPath(thread));
   }
 }
 

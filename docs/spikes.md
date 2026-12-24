@@ -32,3 +32,7 @@ A review session with the superpowers plugin enabled, `skills: ["superpowers:req
 - Subagents run in the background by default, which ends the turn before they report. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` keeps the whole review in one turn.
 - The built-in `ReportFindings` tool competes with the factory's `report_findings`, so it is disallowed and the factory tools are always loaded.
 - Still denied: the rest of `~/.claude` (settings, other skills), `~/.zshrc`, git in the skill folder, network, writes in the checkout, and loading any other superpowers skill.
+
+## Asking in auto mode (scripts/spikes/auto-ask.ts, 2026-12-24, Agent SDK 0.3.354)
+
+A `PreToolUse` hook that returns `permissionDecision: "ask"` reaches `canUseTool` in `auto` mode, both for a Bash command and for an MCP tool listed in `allowedTools`. This is what puts the approval card in front of `open_pr` when an item's auto-advance is off.

@@ -55,12 +55,18 @@ export function Chip({
 }
 
 const MODE_COLOR: Record<Mode, string> = {
+  discuss: "text-muted",
   planning: "text-plan",
   implement: "text-impl",
   refinement: "text-refine",
 };
 
-const MODE_GLYPH: Record<Mode, string> = { planning: "P", implement: "I", refinement: "R" };
+const MODE_GLYPH: Record<Mode, string> = {
+  discuss: "D",
+  planning: "P",
+  implement: "I",
+  refinement: "R",
+};
 
 export function ModeChip({ mode, compact }: { mode: Mode; compact?: boolean }) {
   return (

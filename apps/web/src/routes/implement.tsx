@@ -54,7 +54,7 @@ export function ImplementLayout() {
       >
         {active.length === 0 && done.length === 0 ? (
           <EmptyState title="No work in progress">
-            Start an item from a Linear issue and the factory will plan it with you, then implement it in its
+            Start one from a Linear issue, or describe what you want looked into or built. Each item gets its
             own worktree.
           </EmptyState>
         ) : (
@@ -91,7 +91,7 @@ function ItemRow({ item, selected }: { item: Item; selected: boolean }) {
       >
         {item.needsYou > 0 && <span className="absolute inset-y-0 left-0 w-[3px] bg-andon" />}
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+          {item.linearKey && <span className="font-mono text-xs text-muted">{item.linearKey}</span>}
           <ModeChip mode={item.mode} />
           <span className="ml-auto flex items-center gap-2">
             {item.pr && <span className="font-mono text-2xs text-faint">#{item.pr.number}</span>}
@@ -118,8 +118,8 @@ function ItemRow({ item, selected }: { item: Item; selected: boolean }) {
 export function ImplementEmpty() {
   return (
     <EmptyState title="Pick an item">
-      Select an item on the left, or press <Kbd>n</Kbd> to start one from a Linear issue. Use <Kbd>j</Kbd> and{" "}
-      <Kbd>k</Kbd> to move through the list.
+      Select an item on the left, or press <Kbd>n</Kbd> to start a new one. Use <Kbd>j</Kbd> and <Kbd>k</Kbd>{" "}
+      to move through the list.
     </EmptyState>
   );
 }

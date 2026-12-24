@@ -26,7 +26,7 @@ import type {
   ThreadId,
   Workspace,
 } from "@sf/shared";
-import { DEFAULT_APPEARANCE } from "@sf/shared";
+import { DEFAULT_APPEARANCE, itemLabel } from "@sf/shared";
 import { bus } from "./bus";
 import { db } from "./db";
 import { newId, now, parseJson } from "./util";
@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: "",
   defaults: {
     prep: { model: "haiku", effort: "low" },
+    discuss: { model: "default", effort: "high" },
     planning: { model: "default", effort: "high" },
     implement: { model: "default", effort: "high" },
     refinement: { model: "default", effort: "medium" },
@@ -174,18 +175,22 @@ export function publishWorkspace(id: string) {
 export type ItemRow = {
   id: string;
   workspace_id: string;
-  linear_key: string;
+  linear_key: string | null;
   linear_url: string | null;
   title: string | null;
+  description: string | null;
   mode: Mode;
   status: ItemStatus;
   status_reason: string | null;
   queued_mode: Mode | null;
+  auto_advance: number;
   base_branch: string;
   branch: string | null;
   worktree_path: string | null;
   model: string | null;
   effort: Effort | null;
+  /** The user picked the model or effort, so stage changes leave them alone. */
+  agent_by_hand: number;
   prep_json: string | null;
   plan_md: string | null;
   plan_approved_at: string | null;
@@ -198,6 +203,9 @@ export type ItemRow = {
   updated_at: string;
   archived_at: string | null;
 };
+
+export const rowLabel = (r: Pick<ItemRow, "linear_key" | "title">) =>
+  itemLabel({ linearKey: r.linear_key, title: r.title });
 
 export const itemThread = (id: string): ThreadId => `item:${id}`;
 export const reviewThread = (prId: string): ThreadId => `review:${prId}`;
@@ -265,10 +273,12 @@ export function mapItem(r: ItemRow): Item {
     linearKey: r.linear_key,
     linearUrl: r.linear_url,
     title: r.title,
+    description: r.description,
     mode: r.mode,
     status: r.status,
     statusReason: r.status_reason,
     queuedMode: r.queued_mode,
+    autoAdvance: !!r.auto_advance,
     baseBranch: r.base_branch,
     branch: r.branch,
     worktreePath: r.worktree_path,

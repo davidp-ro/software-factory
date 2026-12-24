@@ -2,15 +2,24 @@ import type { Interaction, PlanApprovalRequest } from "@sf/shared";
 import { ClipboardList } from "lucide-react";
 import { useState } from "react";
 import { cx } from "../../lib/format";
+import { useItems } from "../../lib/queries";
 import { Markdown } from "../markdown";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/field";
 import { CardFrame, statusMeta, useRespond } from "./frame";
 
+const APPROVALS = [
+  { decision: "approve", label: "Approve and implement" },
+  { decision: "approve_only", label: "Approve only" },
+] as const;
+
+const DECIDED = { approve: "Approved", approve_only: "Approved, not started", feedback: "Feedback sent" };
+
 export function PlanApprovalCard({ interaction }: { interaction: Interaction }) {
   const req = interaction.request as PlanApprovalRequest;
   const pending = interaction.status === "pending";
   const respond = useRespond(interaction.id);
+  const autoAdvance = useItems().find((i) => i.thread === interaction.thread)?.autoAdvance ?? true;
   const [expanded, setExpanded] = useState(pending);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -43,13 +52,16 @@ export function PlanApprovalCard({ interaction }: { interaction: Interaction }) 
       </div>
     ) : (
       <>
-        <Button
-          variant="andon"
-          disabled={respond.pending}
-          onClick={() => void respond.run({ kind: "plan_approval", decision: "approve" })}
-        >
-          Approve and implement
-        </Button>
+        {(autoAdvance ? APPROVALS : APPROVALS.toReversed()).map(({ decision, label }, i) => (
+          <Button
+            key={decision}
+            variant={i === 0 ? "andon" : undefined}
+            disabled={respond.pending}
+            onClick={() => void respond.run({ kind: "plan_approval", decision })}
+          >
+            {label}
+          </Button>
+        ))}
         <Button disabled={respond.pending} onClick={() => setFeedbackOpen(true)}>
           Send feedback
         </Button>
@@ -62,13 +74,7 @@ export function PlanApprovalCard({ interaction }: { interaction: Interaction }) 
       pending={pending}
       icon={<ClipboardList size={14} />}
       title="Plan ready for approval"
-      meta={
-        r
-          ? r.decision === "approve"
-            ? "Approved"
-            : "Feedback sent"
-          : statusMeta(interaction.status, interaction.answeredAt)
-      }
+      meta={r ? DECIDED[r.decision] : statusMeta(interaction.status, interaction.answeredAt)}
       footer={footer}
     >
       {req.planFilePath && (

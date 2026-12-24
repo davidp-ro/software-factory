@@ -4,16 +4,18 @@
 
 <h1 align="center">Software Factory</h1>
 
-A personal, local orchestrator that drives Claude Code agents through the software lifecycle: it takes a Linear ticket from plan to merged PR, drafts reviews of other people's PRs, and answers questions about your repos in chat. It is single-user and macOS-only by design.
+A personal, local orchestrator that drives Claude Code agents through the software lifecycle: it takes a Linear ticket, or work you describe, from plan to merged PR, drafts reviews of other people's PRs, and answers questions about your repos in chat. It is single-user and macOS-only by design.
 
 A daemon owns all state and agents, so work keeps running with the UI closed. The UI is a PWA window onto it.
 
 ## What it does
 
-- **Implement.** Give it a Linear issue and a base branch. A prep agent pulls the ticket context, a worktree is created on the ticket's branch, and a Planning agent explores the code and asks questions before presenting a plan. Approving the plan switches the same session to auto mode to implement it, run the checks, push and open a PR.
+- **Implement.** Give it a Linear issue, or describe the work in your own words. For an issue, a prep agent pulls the ticket context first. Each item gets its own worktree and branch, and a Planning agent explores the code and asks questions before presenting a plan. Approving the plan switches the same session to auto mode to implement it, run the checks, push and open a PR.
+- **Discuss.** For a bug to investigate or a question about a task. The agent reads the code, runs tests and answers in its own worktree, and goes no further until you move the item to another stage. Described work starts here unless you pick Planning.
+- **Auto-advance.** A switch on each item. When on, an approved plan is implemented, the PR opens and its feedback is handled. When off, every stage waits for you, and opening the PR asks first. It starts on for Linear issues and off for described work.
 - **Refinement.** Once the PR is open, a refinement agent handles review comments, AI review bots and failing CI in batches: it fixes what is relevant, declines what is not with a reason, replies in each thread, resolves fixed ones, posts one summary comment and re-requests reviews. Loop guards escalate to you instead of arguing forever.
 - **Review.** PRs where your review (or your team's) is requested show up in an inbox. A sandboxed, read-only reviewer drafts findings; you say in chat what to post, and nothing reaches GitHub until you confirm the exact review on a card. With the superpowers plugin installed, reviews use its code review skill: a separate agent reviews the diff and the reviewer checks each issue before reporting it. Turn it off in Settings or for a single round.
-- **Chat.** Free-form chats per workspace that can read the repo and Linear, see the factory's work, and start items or reviews you name.
+- **Chat.** Free-form chats per workspace that can read the repo and Linear, see the factory's work, and start items or reviews. Ask it to start work without a ticket and it shows you the description to approve first.
 - **Overview.** Everything that needs you, plan usage and reset times, sign-in expiry and agent concurrency in one place. macOS notifications come from the daemon, so they work with the UI closed.
 
 Questions, tool approvals and plans surface as cards in the UI. Model, effort and mode can be switched per item at any time.

@@ -16,6 +16,7 @@ import { WorkspacesSection } from "./workspaces";
 
 const ROLES: { key: keyof Settings["defaults"]; label: string; hint: string }[] = [
   { key: "prep", label: "Prep", hint: "Reads the Linear issue and its context" },
+  { key: "discuss", label: "Discuss", hint: "Investigates and answers before any plan" },
   { key: "planning", label: "Planning", hint: "Writes the plan with you" },
   { key: "implement", label: "Implement", hint: "Builds the change and opens the PR" },
   { key: "refinement", label: "Refinement", hint: "Handles CI and review feedback" },

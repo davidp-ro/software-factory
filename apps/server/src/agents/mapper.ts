@@ -31,6 +31,9 @@ export function summarizeTool(name: string, input: any): string {
   if (name === "Agent" || name === "Task") return `Agent: ${input.description ?? input.subagent_type ?? ""}`;
   if (name === "WebFetch") return `WebFetch: ${input.url ?? ""}`;
   if (name === "WebSearch") return `WebSearch: ${input.query ?? ""}`;
+  if (name === "mcp__factory__open_pr") return `Open PR: ${input.title ?? ""}`;
+  if (name === "mcp__factory__start_implementation")
+    return `Start work: ${String(input.linear ?? input.description ?? "").split("\n")[0]}`;
   if (name.startsWith("mcp__")) return name.replace(/^mcp__/, "").replace(/__/g, ": ");
   return name;
 }

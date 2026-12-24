@@ -40,6 +40,7 @@ export const REVIEW_STATUS: Record<ReviewStatus, StatusMeta> = {
 };
 
 export const MODE_LABEL: Record<Mode, string> = {
+  discuss: "Discuss",
   planning: "Planning",
   implement: "Implement",
   refinement: "Refinement",

@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   ChatEventKind,
   ChatEventPayloads,
+  CreateItemBody,
   Finding,
   Interaction,
   InteractionResponse,
@@ -177,7 +178,7 @@ async function runItemTurn(
 }
 
 function permissionFor(mode: Mode) {
-  return mode === "planning" ? "plan" : "acceptEdits";
+  return mode === "planning" ? "plan" : "auto";
 }
 
 function setInteraction(interaction: Interaction, response: InteractionResponse) {
@@ -208,6 +209,12 @@ function respond(id: string, body: InteractionResponse) {
           input: { file_path: "apps/web/src/lib/billing/api.ts" },
           output: "export const getInvoices = ...",
         },
+      });
+    } else if (body.kind === "plan_approval" && body.decision === "approve_only") {
+      patchItem(item.id, {
+        planMd: (interaction.request as PlanApprovalRequest).plan,
+        planApprovedAt: now(),
+        status: "idle",
       });
     } else if (body.kind === "plan_approval") {
       push(item.thread, null, "user_text", { text: body.feedback ?? "", source: "user" });
@@ -474,9 +481,11 @@ const routes: [Method, RegExp, Handler][] = [
   [
     "POST",
     /^\/api\/items$/,
-    (_p, body: { workspaceId: string; linear: string; baseBranch?: string }) => {
-      const key = body.linear.match(/[A-Z]+-\d+/i)?.[0]?.toUpperCase();
-      if (!key) throw new ApiError("That doesn't look like a Linear issue key or URL", 400);
+    (_p, body: CreateItemBody) => {
+      const key = body.linear?.match(/[A-Z]+-\d+/i)?.[0]?.toUpperCase() ?? null;
+      if (body.linear && !key) throw new ApiError("That doesn't look like a Linear issue key or URL", 400);
+      const mode = body.startIn ?? (key ? "planning" : "discuss");
+      const slug = key?.toLowerCase() ?? "described-work-3f9a";
       const id = uid("it");
       const ws = db.workspaces.find((w) => w.id === body.workspaceId);
       const item: Item = {
@@ -484,10 +493,12 @@ const routes: [Method, RegExp, Handler][] = [
         workspaceId: body.workspaceId,
         thread: `item:${id}`,
         linearKey: key,
-        linearUrl: `https://linear.app/acme/issue/${key}`,
-        title: null,
-        mode: "planning",
-        status: "intake",
+        linearUrl: key && `https://linear.app/acme/issue/${key}`,
+        title: key ? null : (body.description?.slice(0, 60) ?? null),
+        description: body.description ?? null,
+        mode,
+        status: key ? "intake" : "provisioning",
+        autoAdvance: body.autoAdvance ?? !!key,
         statusReason: null,
         queuedMode: null,
         baseBranch: body.baseBranch ?? ws?.defaultBase ?? "main",
@@ -499,7 +510,7 @@ const routes: [Method, RegExp, Handler][] = [
         planMd: null,
         planApprovedAt: null,
         pr: null,
-        activity: "Reading Linear issue",
+        activity: key ? "Reading Linear issue" : "Creating worktree",
         needsYou: 0,
         costUsd: 0,
         createdAt: now(),
@@ -509,14 +520,15 @@ const routes: [Method, RegExp, Handler][] = [
       db.items.push(item);
       db.events[item.thread] = [];
       emit({ type: "item", item });
+      if (body.description) push(item.thread, null, "user_text", { text: body.description, source: "user" });
       void (async () => {
         await sleep(1500);
         patchItem(id, {
           status: "provisioning",
-          title: "Let admins export the member list",
+          title: key ? "Let admins export the member list" : "Described work",
           activity: "Creating worktree",
-          branch: `${key.toLowerCase()}-export-members`,
-          worktreePath: `/Users/david/.software-factory/worktrees/${ws?.name ?? "repo"}/${key.toLowerCase()}`,
+          branch: slug,
+          worktreePath: `/Users/david/.software-factory/worktrees/${ws?.name ?? "repo"}/${slug}`,
         });
         await sleep(1500);
         push(item.thread, "sess_new", "session_start", {
@@ -526,7 +538,7 @@ const routes: [Method, RegExp, Handler][] = [
           resumed: false,
         });
         push(item.thread, "sess_new", "user_text", {
-          text: `Plan ${key}. Explore, ask about anything unclear, then propose a plan.`,
+          text: `${mode === "discuss" ? "Look into" : "Plan"} ${key ?? "this"}.`,
           source: "factory",
         });
         await runItemTurn(

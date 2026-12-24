@@ -87,6 +87,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 const LANE_EMPTY: Record<Mode, string> = {
+  discuss: "Nothing being discussed.",
   planning: "Nothing being planned.",
   implement: "Nothing being implemented.",
   refinement: "No PRs being refined.",
@@ -134,7 +135,11 @@ function ItemLine({ item, workspace }: { item: Item; workspace?: string }) {
         className="relative grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-3 py-2 last:border-b-0 hover:bg-raised/60"
       >
         <Rail on={item.needsYou > 0} />
-        <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+        {item.linearKey ? (
+          <span className="font-mono text-xs text-muted">{item.linearKey}</span>
+        ) : (
+          <span className="text-2xs text-faint">No ticket</span>
+        )}
         <span className="min-w-0">
           <span className="block truncate text-sm">{itemTitle(item)}</span>
           <span className="flex min-w-0 items-center gap-1.5 text-2xs">

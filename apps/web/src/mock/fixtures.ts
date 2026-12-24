@@ -53,6 +53,7 @@ export const installedPlugins = [
 export const settings: Settings = {
   defaults: {
     prep: { model: "claude-sonnet-4-6", effort: "medium" },
+    discuss: { model: "claude-opus-4-7", effort: "high" },
     planning: { model: "claude-opus-4-7", effort: "high" },
     implement: { model: "claude-opus-4-7", effort: "high" },
     refinement: { model: "claude-sonnet-4-6", effort: "high" },
@@ -190,16 +191,19 @@ const planBilling = `## Plan: usage history on /account/billing
 Out of scope: PDF export, per-seat breakdown.`;
 
 function item(partial: Partial<Item> & Pick<Item, "id" | "linearKey" | "mode" | "status">): Item {
+  const slug = partial.linearKey?.toLowerCase() ?? partial.id;
   return {
     workspaceId: "ws_web",
     thread: `item:${partial.id}`,
-    linearUrl: `https://linear.app/acme/issue/${partial.linearKey}`,
+    linearUrl: partial.linearKey && `https://linear.app/acme/issue/${partial.linearKey}`,
     title: null,
+    description: null,
     statusReason: null,
     queuedMode: null,
+    autoAdvance: true,
     baseBranch: "main",
-    branch: `${partial.linearKey.toLowerCase()}-work`,
-    worktreePath: `/Users/david/.software-factory/worktrees/web/${partial.linearKey.toLowerCase()}`,
+    branch: `${slug}-work`,
+    worktreePath: `/Users/david/.software-factory/worktrees/web/${slug}`,
     model: null,
     effort: null,
     prep: null,
@@ -235,7 +239,49 @@ function pr(number: number, checksState: string | null, state: "OPEN" | "MERGED"
   };
 }
 
+const exportQuestion =
+  "The export button on the projects page does nothing in Safari, but works in Chrome. Find out why before we change anything.";
+
 export const items: Item[] = [
+  item({
+    id: "it_501",
+    linearKey: null,
+    title: "Export button dead in Safari",
+    description: exportQuestion,
+    mode: "discuss",
+    status: "idle",
+    autoAdvance: false,
+    branch: "export-button-dead-in-safari-3f9a",
+    costUsd: 0.46,
+    updatedAt: ago(6),
+  }),
+  item({
+    id: "it_502",
+    linearKey: null,
+    title: "Retry failed webhook deliveries",
+    description: "Failed webhooks are dropped. Retry them a few times with a delay.",
+    mode: "implement",
+    status: "waiting_user",
+    needsYou: 1,
+    autoAdvance: false,
+    branch: "retry-failed-webhook-deliveries-b71e",
+    planMd: "1. Retry with a delay that doubles.\n2. Give up after 5 attempts and log it.",
+    planApprovedAt: ago(90),
+    costUsd: 5.12,
+    updatedAt: ago(3),
+  }),
+  item({
+    id: "it_503",
+    linearKey: "ENG-433",
+    title: "Let members leave a workspace",
+    mode: "planning",
+    status: "idle",
+    autoAdvance: false,
+    planMd: "1. Add `DELETE /members/me`.\n2. Block the last owner.\n3. Add the button to the member page.",
+    planApprovedAt: ago(20),
+    costUsd: 1.31,
+    updatedAt: ago(20),
+  }),
   item({
     id: "it_431",
     linearKey: "ENG-431",
@@ -422,7 +468,7 @@ function genericThread(it: Item): ChatEvent[] {
       S,
       "user_text",
       {
-        text: `Work on ${it.linearKey}: ${it.title}. Follow the plan and keep commits small.`,
+        text: `Work on ${it.linearKey ? `${it.linearKey}: ` : ""}${it.title}. Follow the plan and keep commits small.`,
         source: "factory",
       },
       90,
@@ -487,6 +533,100 @@ export const interactions: Interaction[] = [];
 export const events: Record<string, ChatEvent[]> = {};
 
 for (const it of items) events[it.thread] = genericThread(it);
+
+{
+  const t = "item:it_501" as const;
+  events[t] = [
+    ev(t, null, "user_text", { text: exportQuestion, source: "user" }, 14),
+    ev(
+      t,
+      S,
+      "session_start",
+      { role: "build", model: "claude-opus-4-7", effort: "high", resumed: false },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "user_text",
+      { text: `Look into this with me: "Export button dead in Safari".`, source: "factory" },
+      13,
+    ),
+    ev(
+      t,
+      S,
+      "tool_call",
+      {
+        toolUseId: "x1",
+        name: "Grep",
+        input: { pattern: "exportProjects", path: "apps/web/src" },
+        parent: null,
+      },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "tool_result",
+      {
+        toolUseId: "x1",
+        content: "apps/web/src/routes/projects/export-button.tsx:22",
+        isError: false,
+        parent: null,
+      },
+      12,
+    ),
+    ev(
+      t,
+      S,
+      "assistant_text",
+      {
+        text: "Safari blocks it as a popup.\n\n`export-button.tsx:22` waits for the export to finish and only then calls `window.open`. Safari allows that only straight after a click, and Chrome gives you a few seconds.\n\nTwo ways to fix it:\n\n1. Open the tab first and point it at the file once it is ready. Smallest change.\n2. Download through a hidden link instead, with no new tab. This also works with popups turned off.\n\nI would take the second. Should the file still open in a tab for people who use Chrome?",
+        parent: null,
+      },
+      6,
+    ),
+    ev(
+      t,
+      S,
+      "result",
+      {
+        subtype: "success",
+        isError: false,
+        costUsd: 0.46,
+        durationMs: 141_000,
+        numTurns: 11,
+        terminalReason: null,
+        errors: [],
+      },
+      6,
+    ),
+  ];
+}
+
+{
+  const t = "item:it_502" as const;
+  interactions.push({
+    id: "int_open_pr",
+    thread: t,
+    kind: "tool_approval",
+    status: "pending",
+    request: {
+      toolName: "mcp__factory__open_pr",
+      input: {
+        title: "Retry failed webhook deliveries",
+        body: "Failed deliveries are retried up to 5 times, with a delay that doubles from 30 seconds.\n\n- A delivery that still fails is logged with its last response.\n- `4xx` responses other than `429` are not retried.\n\nTested with unit tests for the delays and a delivery that fails twice, then succeeds.",
+      },
+      summary: "Open PR: Retry failed webhook deliveries",
+      reason: "Auto-advance is off for this item.",
+      canAlwaysAllow: false,
+    },
+    response: null,
+    createdAt: ago(3),
+    answeredAt: null,
+  });
+  events[t]!.push(ev(t, S, "interaction", { interactionId: "int_open_pr", kind: "tool_approval" }, 3));
+}
 
 // ENG-431: full planning thread with a nested subagent, an answered question and a pending plan approval
 {

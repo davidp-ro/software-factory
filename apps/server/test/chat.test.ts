@@ -52,19 +52,19 @@ beforeEach(() => {
 describe("startImplementation", () => {
   it("creates an item", () => {
     h.createItem.mockReturnValue("item-1");
-    expect(startImplementation("ws", "ENG-12")).toEqual({
+    expect(startImplementation("ws", { linear: "ENG-12" })).toEqual({
       ref: "ENG-12",
       kind: "item",
       status: "started",
       id: "item-1",
       label: "ENG-12",
     });
-    expect(h.createItem).toHaveBeenCalledWith({ workspaceId: "ws", linear: "ENG-12", baseBranch: undefined });
+    expect(h.createItem).toHaveBeenCalledWith({ workspaceId: "ws", linear: "ENG-12" });
   });
 
   it("points at the existing item instead of failing", () => {
     h.activeItems.set("ENG-12", "item-0");
-    expect(startImplementation("ws", "https://linear.app/x/issue/ENG-12/foo")).toMatchObject({
+    expect(startImplementation("ws", { linear: "https://linear.app/x/issue/ENG-12/foo" })).toMatchObject({
       status: "exists",
       id: "item-0",
       label: "ENG-12",
@@ -76,10 +76,22 @@ describe("startImplementation", () => {
     h.createItem.mockImplementation(() => {
       throw new Error("That does not look like a Linear issue ID or URL.");
     });
-    expect(startImplementation("ws", "the login bug")).toMatchObject({
+    expect(startImplementation("ws", { linear: "the login bug" })).toMatchObject({
       status: "failed",
       message: "That does not look like a Linear issue ID or URL.",
     });
+  });
+
+  it("starts described work, named by its first words", () => {
+    h.createItem.mockReturnValue("item-2");
+    const description =
+      "Find out why the export button does nothing in Safari, and what fixing it would take.";
+    expect(startImplementation("ws", { description, startIn: "discuss" })).toMatchObject({
+      status: "started",
+      id: "item-2",
+      label: "Find out why the export button does nothing in Safari, and…",
+    });
+    expect(h.createItem).toHaveBeenCalledWith({ workspaceId: "ws", description, startIn: "discuss" });
   });
 });
 
@@ -158,6 +170,16 @@ describe("starting work from a chat", () => {
     expect(decide("work on XSK-123", impl, { linear: "SK-123" })).toBeUndefined();
     expect(decide("review", reviews, { prs: [] })).toBeUndefined();
     expect(decide("work on SK-123", impl, { linear: "SK-123", baseBranch: "release" })).toBeUndefined();
+  });
+
+  it("always asks before starting work the agent described", () => {
+    // There is no key to hold against what the user typed.
+    expect(decide("fix the export button", impl, { description: "Fix the export button" })).toBeUndefined();
+    expect(decide("work on SK-123", impl, { linear: "SK-123", description: "And push it" })).toBeUndefined();
+  });
+
+  it("lets a named issue start in Discuss", () => {
+    expect(decide("look into SK-123", impl, { linear: "SK-123", startIn: "discuss" })).toBe("allow");
   });
 
   it("reads issue keys the same way the policy and createItem do", () => {
