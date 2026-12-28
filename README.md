@@ -65,7 +65,7 @@ pnpm build              # builds the PWA the daemon serves
 pnpm service:install    # runs the daemon as a LaunchAgent
 ```
 
-Open <http://127.0.0.1:4317>, install it as an app from the browser if you like, and add a workspace (a local clone of a GitHub repo) under Workspaces. Each workspace has its own default base branch, review team, worktree setup script, files to copy into new worktrees (for example `.env*`) and allowed commands.
+Open <http://127.0.0.1:4317>, install it as an app from the browser if you like, and add a workspace (a local clone of a GitHub repo) under Workspaces. The installed app opens links in your default browser, whichever browser you installed it from. Each workspace has its own default base branch, review team, worktree setup script, files to copy into new worktrees (for example `.env*`) and allowed commands.
 
 `pnpm service:uninstall` removes the LaunchAgent. Run `pnpm service:install` again after moving the repo, since the LaunchAgent points at its path. To run the daemon in the foreground instead, use `pnpm start`.
 

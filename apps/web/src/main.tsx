@@ -6,11 +6,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, cachedAppearance } from "./lib/appearance";
 import { queryClient } from "./lib/cache";
+import { handleExternalLinks } from "./lib/external";
 import { setTransport } from "./lib/transport";
 import { router } from "./router";
 
 async function start() {
   applyAppearance(cachedAppearance());
+  handleExternalLinks();
   if (import.meta.env.VITE_MOCK === "1") {
     const { mockTransport } = await import("./mock/transport");
     setTransport(mockTransport);

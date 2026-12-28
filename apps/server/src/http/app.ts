@@ -11,6 +11,7 @@ import {
   InteractionResponse,
   NewRoundBody,
   OpenBody,
+  OpenUrlBody,
   RequestReviewBody,
   SendMessageBody,
   StartReviewBody,
@@ -40,7 +41,7 @@ import {
   updateItemSettings,
 } from "../items/lifecycle";
 import { requestReview } from "../items/reviewers";
-import { openIn } from "../open";
+import { openIn, openUrl } from "../open";
 import {
   addReview,
   dismissReview,
@@ -226,6 +227,10 @@ export function createApp() {
 
   api.post("/open", async (c) => {
     await openIn(await body(c, OpenBody));
+    return c.json({ ok: true });
+  });
+  api.post("/open-url", async (c) => {
+    await openUrl(await body(c, OpenUrlBody));
     return c.json({ ok: true });
   });
 

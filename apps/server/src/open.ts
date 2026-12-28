@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
-import type { OpenBody } from "@sf/shared";
+import type { OpenBody, OpenUrlBody } from "@sf/shared";
 import { run } from "./exec";
 import { ensureReviewWorktree, worktreePath } from "./items/worktrees";
 import { BadRequest, getChatRow, getItemRow, getPrRow, getWorkspace, latestRound } from "./store";
@@ -56,4 +56,9 @@ export async function openIn(body: OpenBody) {
       await run("open", ["-a", "Ghostty", root]);
       return;
   }
+}
+
+/** Opens a web link in the default browser. */
+export async function openUrl({ url }: OpenUrlBody) {
+  await run("open", [url]);
 }

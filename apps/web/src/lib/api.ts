@@ -10,6 +10,7 @@ import type {
   Item,
   NewRoundBody,
   OpenBody,
+  OpenUrlBody,
   ReviewDetail,
   ReviewPr,
   Settings,
@@ -83,6 +84,7 @@ export const api = {
   archiveChat: (id: string) => del(`/api/chats/${enc(id)}`),
 
   open: (body: OpenBody) => post("/api/open", body),
+  openUrl: (body: OpenUrlBody) => post("/api/open-url", body),
 
   updateSettings: (body: SettingsPatch) => patch<Settings>("/api/settings", body),
   refreshHealth: () => post("/api/health/refresh"),

@@ -568,6 +568,7 @@ export const OpenBody = z.object({
   file: z.string().min(1).optional(),
   line: z.number().int().positive().optional(),
 });
+export const OpenUrlBody = z.object({ url: z.url({ protocol: /^https?$/, error: "Not a web link" }) });
 export const RequestReviewBody = z.object({
   reviewers: z
     .array(z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, "Not a GitHub login"))
@@ -589,6 +590,7 @@ export type NewRoundBody = z.infer<typeof NewRoundBody>;
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 export type UpdateChatBody = z.infer<typeof UpdateChatBody>;
 export type OpenBody = z.infer<typeof OpenBody>;
+export type OpenUrlBody = z.infer<typeof OpenUrlBody>;
 
 /** Mutating requests must send this header; it forces a CORS preflight that the server never approves. */
 export const CSRF_HEADER = "x-software-factory";
@@ -623,6 +625,7 @@ export const API_ROUTES = {
   chatStop: "POST /api/chats/:id/stop",
   archiveChat: "DELETE /api/chats/:id",
   open: "POST /api/open",
+  openUrl: "POST /api/open-url",
   updateSettings: "PATCH /api/settings",
   refreshHealth: "POST /api/health/refresh",
   pollNow: "POST /api/poll",

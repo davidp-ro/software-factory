@@ -26,6 +26,7 @@ import {
 import { type ReactElement, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { openExternal } from "../lib/external";
 import { toastError, useAction } from "../lib/queries";
 import { RUNNING_ITEM_STATUSES } from "../lib/status";
 import { requestReview } from "./reviewers";
@@ -102,7 +103,7 @@ export function link(label: string, url: string): MenuEntry {
   return {
     label,
     icon: <ExternalLink size={13} />,
-    onSelect: () => window.open(url, "_blank", "noopener,noreferrer"),
+    onSelect: () => openExternal(url),
   };
 }
 
